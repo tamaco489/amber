@@ -5,11 +5,12 @@
 Back to the [documentation index](../README.md).
 
 Deployment state changes are posted to the Slack channel `#amber-prd-deploy`.
+State changes of the 5xx rate alarm `prd-amber-api-target-5xx` are posted to the alert channel `#amber-prd-alert` (see "Alarm notifications" below).
 EventBridge rules pick up the events and invoke the notification Lambda (`backend/cmd/notifier`). The Lambda calls the Slack Web API and groups the notifications of one deployment into one thread.
 The definitions are in `infra/modules/notification/`.
 
-1. ECS and `cd-backend` send deployment events to the default event bus
-2. Four EventBridge rules pick them up and pass each event as is to the Lambda `prd-amber-notification` (asynchronous invocation)
+1. ECS and `cd-backend` send deployment events, and CloudWatch sends alarm events, to the default event bus
+2. Five EventBridge rules (four for deployments and one for the alarm) pick them up and pass each event as is to the Lambda `prd-amber-notification` (asynchronous invocation)
 3. The Lambda calls Slack's `chat.postMessage` (parent and replies), `chat.update` (rewriting the parent), and `reactions.add` (reactions)
 4. Failures go to the SQS dead-letter queue `prd-amber-notification-dlq` (both when a rule cannot deliver to the Lambda and when the Lambda still fails after its retries)
 
@@ -68,6 +69,27 @@ So that whoever sees the red `Failed to deploy` post can tell where production i
 - If the lookup fails (missing permission, the service deployment is not found yet), the Lambda logs `failed to look up rollbacks` and keeps notifying. It does not retry for this
 - A rollback that fails (`ROLLBACK_FAILED`) is not followed. The thread stays at `Rolling back to ...`
 
+## Alarm notifications
+
+When the state of the 5xx rate alarm `prd-amber-api-target-5xx` (`modules/ecs`) changes, the Lambda posts to the alert channel `#amber-prd-alert`. The same Lambda as the deployment notifications receives the event, and its entry point routes it to the alarm flow by the event's `source` and `detail-type`.
+
+| State change                     | Where            | What                                                                                                                                              |
+| -------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Went into ALARM (from any state) | Parent post      | `:rotating_light: Alarm: prd-amber-api-target-5xx` (red). Status `ALARM`, the time it went into ALARM, the reason, and a link to the alarm page   |
+| Went back from ALARM to OK       | Parent's thread  | `:white_check_mark: Back to OK: prd-amber-api-target-5xx` (green). `ALARM → OK`, the reason and the time it went back to OK                       |
+| Went back from ALARM to OK       | Parent rewritten | `:white_check_mark: Alarm resolved: prd-amber-api-target-5xx` (green). Status `OK (resolved)`, adds `Resolved at` (keeps the reason of the ALARM) |
+
+- Only going into ALARM and going back from ALARM to OK are delivered. Transitions to and from missing data (`INSUFFICIENT_DATA`, for example right after recreating the alarm with `enable_runtime = true`) are dropped by the rule (and the Lambda does not notify them either)
+- Alarms created by auto scaling (`TargetTracking-...`) are not included, because their AlarmLow stays in ALARM normally
+- An alarm has no person who started it, so the parent post, the OK reply, and the rewritten parent mention everyone in the map (`/prd-amber/notification/slack-user-ids`). If the map is empty or cannot be read, the notifications are posted without mentions
+- The `ts` of the ALARM parent is kept in the same DynamoDB table as the deployments, one per alarm name (`pk = alarm#<alarm name>`). A new ALARM posts a new parent and replaces it
+- The done markers for the steps (posting the parent, replying OK, rewriting the parent) use the same mechanism as the deployments. Even if a retry delivers the same event again, the same post is not made twice
+- If no unresolved ALARM parent exists when OK arrives (the ALARM notification was lost, or the item expired after 3 days by TTL), nothing is posted; the function logs `skip ok; no open alarm parent` and finishes
+- If another ALARM arrives before the previous one is resolved (for example ALARM → missing data → ALARM), a new parent is created. The previous parent stays red
+- If the function's environment variable `SLACK_ALERT_CHANNEL_ID` is not set, alarm events are logged and skipped (deployment notifications keep working)
+
+Spec: [Alarm events and EventBridge (AWS)](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch-and-eventbridge.html)
+
 ## Mentioning the person who started the deployment
 
 The person who started the deployment (the GitHub user in `Triggered by`) is mentioned in Slack. Only one new post per deployment is sent with the mention.
@@ -93,11 +115,12 @@ The person who started the deployment (the GitHub user in `Triggered by`) is men
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Rules `prd-amber-ecs-deployment-{in-progress,completed,failed}` | Pick up ECS deployment state changes, one rule per `eventName` (default event bus)                                                                                                                                             |
 | Rule `prd-amber-deploy-started`                                 | Picks up the events `cd-backend` sends (`amber.cd-backend` / `Deployment Started`)                                                                                                                                             |
+| Rule `prd-amber-alarm-state-change`                             | Picks up the `CloudWatch Alarm State Change` events of the alarm `prd-amber-api-target-5xx` that go into ALARM or go back from ALARM to OK (`$or`). The alarm name is built with the same naming rule as `modules/ecs`         |
 | Rule targets                                                    | The function `prd-amber-notification`. No input transformer; the event is passed as is. Retries delivery for up to 1 hour and 10 attempts, then the dead-letter queue                                                          |
-| Resource-based policy of the function                           | Lets EventBridge (`events.amazonaws.com`) invoke the function only from the four rules above (scoped with `source_arn`)                                                                                                        |
+| Resource-based policy of the function                           | Lets EventBridge (`events.amazonaws.com`) invoke the function only from the five rules above (scoped with `source_arn`)                                                                                                        |
 | Lambda function `prd-amber-notification`                        | `provided.al2023`, `arm64`, 128 MB, 30-second timeout. The code is deployed by `cd-notifier` ([Deploying the notification Lambda](../cd/notifier.md))                                                                          |
 | Asynchronous invocation config of the function                  | Retries up to 2 times when the function returns an error and drops events older than 1 hour. Failed ones go to the dead-letter queue                                                                                           |
-| DynamoDB table `prd-amber-notification`                         | Per-deployment parent posts and per-step markers (key: `pk`). On-demand; items expire after 3 days by TTL (`expires_at`)                                                                                                       |
+| DynamoDB table `prd-amber-notification`                         | Per-deployment parent posts, per-alarm ALARM parent posts, and per-step markers (key: `pk`). On-demand; items expire after 3 days by TTL (`expires_at`)                                                                        |
 | SSM parameter `/prd-amber/notification/slack-bot-token`         | Slack bot token (standard `SecureString`). Created with a dummy value; set the real one by CLI                                                                                                                                 |
 | SSM parameter `/prd-amber/notification/slack-user-ids`          | Map from GitHub usernames to Slack user IDs (JSON, standard `SecureString`). Created with an empty map (`{}`); set the real one by CLI                                                                                         |
 | IAM role `prd-amber-notification-lambda`                        | Execution role: the table, the parameters (two), the log group, sending to the dead-letter queue, and reading the service deployments of the notified service (`ecs:ListServiceDeployments`, `ecs:DescribeServiceDeployments`) |
@@ -105,6 +128,7 @@ The person who started the deployment (the GitHub user in `Triggered by`) is men
 | SQS queue `prd-amber-notification-dlq`                          | Keeps failed notifications for 3 days (dead-letter queue). See "Dead-letter queue" below                                                                                                                                       |
 | `events:PutEvents` on the deploy role                           | `cd-backend` can send only events with the `source` and `detail-type` above                                                                                                                                                    |
 
+- The alarm is in `modules/ecs`, which `enable_runtime = false` removes, but the rule costs nothing to keep, so it stays in `modules/notification`
 - The ECS rules are split by `eventName` because `eventName` is a fixed value that is safe to filter on
 - Lambda targets do not use a role. The permission to invoke is granted by the function's resource-based policy
 - Terraform writes the parameters with the write-only `value_wo`, so the real token and map put by the CLI never reach the state
@@ -121,7 +145,9 @@ The bot token needs the following scopes. After adding a scope, reinstall the Sl
 | `chat:write`      | `chat.postMessage` (parent and replies), `chat.update` (the parent) |
 | `reactions:write` | `reactions.add` (reactions on completion and failure)               |
 
-Invite the bot to the channel `#amber-prd-deploy`.
+Invite the bot to both channels `#amber-prd-deploy` and `#amber-prd-alert`.
+
+Put the channel IDs in `slack_channel_id` (deployments) and `slack_alert_channel_id` (alarms) in `infra/envs/prd/terraform.tfvars`. They become the function's environment variables `SLACK_CHANNEL_ID` and `SLACK_ALERT_CHANNEL_ID`.
 
 ## Set the bot token
 
@@ -262,3 +288,5 @@ aws sqs receive-message \
 - [Rollback (AWS)](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_Rollback.html)
 - [Formatting text for app surfaces: mentioning users (Slack)](https://docs.slack.dev/messaging/formatting-message-text#mentioning-users)
 - [Formatting text for app surfaces: line breaks (Slack)](https://docs.slack.dev/messaging/formatting-message-text#line-breaks)
+- [Alarm events and EventBridge (AWS)](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch-and-eventbridge.html)
+- [Content filtering in Amazon EventBridge event patterns (AWS)](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-create-pattern-operators.html)

@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"encoding/json"
+	"testing"
 	"time"
 
 	"github.com/aws/aws-lambda-go/events"
@@ -90,6 +91,43 @@ var (
 	evCompleted  = ecsEvent("ev-completed", deploy.ECSCompleted, "ECS deployment ecs-svc/1234567890 completed.")
 	evFailed     = ecsEvent("ev-failed", deploy.ECSFailed, "ECS deployment circuit breaker: task failed to start.")
 )
+
+// アラームのテストで使う値
+const (
+	testAlertChannel = "C0ALERT"
+	testAlarmURL     = "https://ap-northeast-1.console.aws.amazon.com/cloudwatch/home?region=ap-northeast-1#alarmsV2:alarm/prd-amber-api-target-5xx"
+	testAlarmReason  = "Threshold Crossed: 1 out of the last 1 datapoints [12.5 (23/11/26 02:11:00)] was greater than or equal to the threshold (5.0) (minimum 1 datapoint for OK -> ALARM transition)."
+	testOKReason     = "Threshold Crossed: 1 out of the last 1 datapoints [0.0 (23/11/26 02:16:00)] was not greater than or equal to the threshold (5.0) (minimum 1 datapoint for ALARM -> OK transition)."
+)
+
+// alarmRawEvent は、AWS のドキュメントの例と同じ形の、CloudWatch Alarm State Change の生のイベント (JSON) を読む
+//   - EventBridge から Lambda に届く形のまま、events.CloudWatchEvent に読み込む
+//
+// DOC: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch-and-eventbridge.html
+func alarmRawEvent(t *testing.T, id, at, previous, state, reason string) events.CloudWatchEvent {
+	t.Helper()
+	body := `{
+  "version": "0",
+  "id": "` + id + `",
+  "detail-type": "CloudWatch Alarm State Change",
+  "source": "aws.cloudwatch",
+  "account": "111122223333",
+  "time": "` + at + `",
+  "region": "ap-northeast-1",
+  "resources": ["arn:aws:cloudwatch:ap-northeast-1:111122223333:alarm:prd-amber-api-target-5xx"],
+  "detail": {
+    "alarmName": "prd-amber-api-target-5xx",
+    "configuration": {"description": "Rate (%) of 5xx responses from the api targets. Used to roll back ECS deployments.", "metrics": []},
+    "previousState": {"reason": "previous", "timestamp": "2026-11-23T02:00:00.000+0000", "value": "` + previous + `"},
+    "state": {"reason": "` + reason + `", "timestamp": "2026-11-23T02:12:30.123+0000", "value": "` + state + `"}
+  }
+}`
+	var ev events.CloudWatchEvent
+	if err := json.Unmarshal([]byte(body), &ev); err != nil {
+		t.Fatalf("decode event: %v", err)
+	}
+	return ev
+}
 
 func mustJSON(v any) []byte {
 	b, err := json.Marshal(v)

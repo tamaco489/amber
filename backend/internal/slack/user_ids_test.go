@@ -1,6 +1,7 @@
 package slack_test
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/tamaco489/amber/backend/internal/slack"
@@ -53,6 +54,34 @@ func TestParseUserIDs(t *testing.T) {
 				if got[login] != id {
 					t.Errorf("%s = %q, want %q", login, got[login], id)
 				}
+			}
+		})
+	}
+}
+
+func TestUserIDsAll(t *testing.T) {
+	tests := map[string]struct {
+		ids  slack.UserIDs
+		want []string
+	}{
+		"全員の ID を並べ替えて返す": {
+			ids:  slack.UserIDs{"octocat": "W0456EFGH", "hubot": "U0123ABCD"},
+			want: []string{"U0123ABCD", "W0456EFGH"},
+		},
+		"同じ ID が 2 人にあれば 1 つにする": {
+			ids:  slack.UserIDs{"octocat": "U0123ABCD", "octocat-bot": "U0123ABCD"},
+			want: []string{"U0123ABCD"},
+		},
+		"対応表が空なら nil": {
+			ids: slack.UserIDs{},
+		},
+		"対応表が無ければ nil": {},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := tt.ids.All(); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("All = %v, want %v", got, tt.want)
 			}
 		})
 	}

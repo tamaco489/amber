@@ -11,6 +11,7 @@ import (
 const (
 	keyAttr          = "pk"
 	parentKeyPrefix  = "deployment#"
+	alarmKeyPrefix   = "alarm#"
 	stepKeyPrefix    = "step#"
 	itemTTL          = 3 * 24 * time.Hour
 	DefaultLeaseTime = 60 * time.Second
@@ -33,6 +34,11 @@ func stepKey(key string) map[string]types.AttributeValue {
 // parentKey は、親の投稿のキー
 func parentKey(deploymentID string) map[string]types.AttributeValue {
 	return map[string]types.AttributeValue{keyAttr: &types.AttributeValueMemberS{Value: parentKeyPrefix + deploymentID}}
+}
+
+// alarmKey は、ALARM の親の投稿のキー
+func alarmKey(name string) map[string]types.AttributeValue {
+	return map[string]types.AttributeValue{keyAttr: &types.AttributeValueMemberS{Value: alarmKeyPrefix + name}}
 }
 
 // unix は、時刻を Unix 秒の数値の属性にする

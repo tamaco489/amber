@@ -162,6 +162,7 @@ resource "aws_appautoscaling_policy" "api_cpu" {
 #   - ALB は 5xx が 0 件の分のデータを送らないため、FILL で 0 として埋める (割合を 0% にする)
 #   - 1 分間の要求が target_5xx_min_requests 件より少ない分は、判定しない (IF の偽の値を書かず、データ点を捨てる)
 #     要求が数件しかないと、1 件の 5xx で割合が大きくなり、正常な版を戻してしまうため。データが無い分は、正常として扱う
+#   - 状態の変化は、modules/notification のルールが Slack のアラートのチャンネルに届ける。ルールは同じ命名規則で名前を組み立てるため、名前を変えたら合わせる
 # DOC: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Create-alarm-on-metric-math-expression.html
 # DOC: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/using-metric-math.html
 resource "aws_cloudwatch_metric_alarm" "target_5xx" {

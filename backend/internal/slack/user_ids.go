@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -44,4 +46,12 @@ func (u UserIDs) Lookup(login string) string {
 		return ""
 	}
 	return u[strings.ToLower(login)]
+}
+
+// All は、対応表にいる全員の Slack のユーザー ID を、重なりを除いて並べ替えて返す。対応表が空なら nil
+//   - アラームの通知には起動した人がいないため、全員にメンションする
+func (u UserIDs) All() []string {
+	ids := slices.Collect(maps.Values(u))
+	slices.Sort(ids)
+	return slices.Compact(ids)
 }

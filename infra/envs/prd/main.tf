@@ -34,8 +34,9 @@ module "ecr_api" {
 module "notification" {
   source = "../../modules/notification"
 
-  env              = var.env
-  slack_channel_id = var.slack_channel_id
+  env                    = var.env
+  slack_channel_id       = var.slack_channel_id
+  slack_alert_channel_id = var.slack_alert_channel_id
 }
 
 # 時間課金のリソースは、enable_runtime で作るかどうかを切り替える (使わない間の費用を止めるため)

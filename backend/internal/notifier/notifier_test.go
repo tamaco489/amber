@@ -200,13 +200,14 @@ func assertCounts(t *testing.T, fs *fakeSlack, parents, replies, updates, reacti
 // newTestNotifier は、差し替えを使い、時刻を testTime に止めた Notifier を作る
 func newTestNotifier(fs *fakeSlack, st *fakeStore, fe *fakeECS) *Notifier {
 	return &Notifier{
-		Slack:   fs,
-		Store:   st,
-		ECS:     fe,
-		Channel: testChannel,
-		Service: testService,
-		Now:     func() time.Time { return testTime },
-		Sleep:   func(context.Context, time.Duration) error { return nil },
+		Slack:        fs,
+		Store:        st,
+		ECS:          fe,
+		Channel:      testChannel,
+		AlertChannel: testAlertChannel,
+		Service:      testService,
+		Now:          func() time.Time { return testTime },
+		Sleep:        func(context.Context, time.Duration) error { return nil },
 	}
 }
 

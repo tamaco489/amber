@@ -11,6 +11,7 @@ Terraform (`infra/modules/notification/lambda.tf`) creates the function itself, 
 
 - Terraform creates the function `prd-amber-notification` with placeholder code that does not run (a zip with only `bootstrap`). It ignores code changes (`filename`, `source_code_hash`), so applying does not revert the code the workflow deployed
 - Terraform manages the runtime, memory, timeout, environment variables, role and log destination. Change them with a Terraform apply (no need to rerun the workflow)
+- The function receives both the deployment notifications and the alarm notifications. The channel for the alarm notifications comes from the environment variable `SLACK_ALERT_CHANNEL_ID` (set by Terraform). Without it, the function only skips alarm events and keeps notifying deployments, so the order of the Terraform apply and the code deployment does not matter
 - The function costs nothing while idle (billed per request and duration), so it is not removed by `enable_runtime` and always exists
 
 | Item        | Value                                                                             |
