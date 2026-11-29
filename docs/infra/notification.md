@@ -30,19 +30,43 @@ Spec: [Amazon ECS service deployment state change events (AWS)](https://docs.aws
 
 For each deployment ID (`ecs-svc/...`), one parent post is created, and later notifications are replies in its thread.
 
-| Event                  | Reply in the thread                                       | Parent post                                                                        |
-| ---------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| The first event        | (same as the rows below)                                  | Created (black, `Deploying`)                                                       |
-| Deployment started     | `Deploy started` (`Redeploy` when the same tag is re-run) | Fills in the version, actor, task definition, and run link                         |
-| In progress            | `Deployment in progress` (yellow)                         | Unchanged                                                                          |
-| In progress (rollback) | `Rollback started` (red)                                  | Red, `Rolling back`                                                                |
-| Completed              | `Deployment completed` (green)                            | Green, `Completed`. Adds the completion time and the `:white_check_mark:` reaction |
-| Failed                 | `Deployment failed` (red)                                 | Red, `Failed`. Adds the `:x:` reaction                                             |
+| Event                  | Reply in the thread                                       | Parent post                                                                                 |
+| ---------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| The first event        | (same as the rows below)                                  | Created (black, `Deploying`)                                                                |
+| Deployment started     | `Deploy started` (`Redeploy` when the same tag is re-run) | Fills in the version, actor, task definition, and run link                                  |
+| In progress            | `Deployment in progress` (yellow)                         | Unchanged                                                                                   |
+| In progress (rollback) | `Rollback started` (red)                                  | Unchanged (the event has the ID of the rollback target, whose parent has already completed) |
+| Completed              | `Deployment completed` (green)                            | Green, `Completed`. Adds the completion time and the `:white_check_mark:` reaction          |
+| Failed                 | `Deployment failed` (red)                                 | Red, `Failed`. Adds the `:x:` reaction                                                      |
 
 - The parent is created by whichever event arrives first. ECS sends the in-progress event at `update-service`, so it usually arrives before the started event. In that case the parent heading has no version until the started event arrives
 - The parent status only moves forward (a late in-progress event after completion does not bring it back to `Deploying`)
 - The parent `ts` and a done marker for each step (creating the parent, replying, rewriting, reacting) are kept in the DynamoDB table. Even if a retry delivers the same event again, the same reply is not posted twice
 - The Lambda builds the message, so a `"` in `reason` or other values does not break it
+
+## Rollbacks
+
+When a deployment fails and ECS rolls back (circuit breaker), ECS does not create a new deployment. It resumes the original deployment of the rollback target (the previous version, for example `v8`). The rollback events (`SERVICE_DEPLOYMENT_IN_PROGRESS` with `rolling back` in `reason`, then `SERVICE_DEPLOYMENT_COMPLETED`) carry the deployment ID of the rollback target, not of the failed deployment. The rows above therefore post them in the thread of the rollback target.
+
+So that whoever sees the red `Failed to deploy` post can tell where production is now, the Lambda also writes to the thread and parent of the failed deployment. The events do not link the two deployments, so the Lambda looks it up in the ECS service deployments: the service deployment of the failed deployment has `rollback.serviceRevisionArn` (the rollback target) and moves through `ROLLBACK_IN_PROGRESS` to `ROLLBACK_SUCCESSFUL`.
+
+| Where                           | When                      | What                                                                                                                   |
+| ------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Thread of the failed deployment | The rollback has started  | `Rolling back to v8` (red)                                                                                             |
+| Parent of the failed deployment | The rollback has started  | `Failed to deploy v9: ... (rolling back to v8)`, Status `Failed (rolling back to v8)`                                  |
+| Thread of the failed deployment | The rollback has finished | `Rolled back to v8` (green)                                                                                            |
+| Parent of the failed deployment | The rollback has finished | `Failed to deploy v9: ... (rolled back to v8)`, Status `Failed (rolled back to v8)`, plus `Rolled back at`             |
+| Parent of the rollback target   | The rollback has finished | Stays `Deployed v8` (green). Adds `Rollbacks to this version`: how many times it was rolled back to, and the last time |
+
+- The version in the messages is the version of the rollback target's parent. If that parent is gone (TTL), the deployment ID is shown instead
+- The Lambda looks up the rollback on these events
+  - Failed: the service deployment of the failed deployment (`ListServiceDeployments` and `DescribeServiceDeployments`). If `rollback` is not set yet, it writes nothing and leaves it to the next two events
+  - Rollback (in progress): service deployments that are rolling back to this deployment (`ListServiceDeployments` filtered by status)
+  - Completed: service deployments that are rolling back or have rolled back to this deployment. The completion of the rollback target means the rollback has finished, so it is treated as finished even if the service deployment is still `ROLLBACK_IN_PROGRESS`
+- The failed and rollback events may arrive in either order (the rollback event has arrived 6 seconds before the failed one). The done markers for these steps are keyed by the failed deployment ID, not by the event ID, so each reply is posted once whichever event finds the rollback first, and the parents end up the same
+- If the rollback finishes before the failed event is handled, the parent of the failed deployment already moves to `Failed`
+- If the lookup fails (missing permission, the service deployment is not found yet), the Lambda logs `failed to look up rollbacks` and keeps notifying. It does not retry for this
+- A rollback that fails (`ROLLBACK_FAILED`) is not followed. The thread stays at `Rolling back to ...`
 
 ## Mentioning the person who started the deployment
 
@@ -65,21 +89,21 @@ The person who started the deployment (the GitHub user in `Triggered by`) is men
 
 ## Resources
 
-| Resource                                                        | Role                                                                                                                                                                  |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rules `prd-amber-ecs-deployment-{in-progress,completed,failed}` | Pick up ECS deployment state changes, one rule per `eventName` (default event bus)                                                                                    |
-| Rule `prd-amber-deploy-started`                                 | Picks up the events `cd-backend` sends (`amber.cd-backend` / `Deployment Started`)                                                                                    |
-| Rule targets                                                    | The function `prd-amber-notification`. No input transformer; the event is passed as is. Retries delivery for up to 1 hour and 10 attempts, then the dead-letter queue |
-| Resource-based policy of the function                           | Lets EventBridge (`events.amazonaws.com`) invoke the function only from the four rules above (scoped with `source_arn`)                                               |
-| Lambda function `prd-amber-notification`                        | `provided.al2023`, `arm64`, 128 MB, 30-second timeout. The code is deployed by `cd-notifier` ([Deploying the notification Lambda](../cd/notifier.md))                 |
-| Asynchronous invocation config of the function                  | Retries up to 2 times when the function returns an error and drops events older than 1 hour. Failed ones go to the dead-letter queue                                  |
-| DynamoDB table `prd-amber-notification`                         | Per-deployment parent posts and per-step markers (key: `pk`). On-demand; items expire after 3 days by TTL (`expires_at`)                                              |
-| SSM parameter `/prd-amber/notification/slack-bot-token`         | Slack bot token (standard `SecureString`). Created with a dummy value; set the real one by CLI                                                                        |
-| SSM parameter `/prd-amber/notification/slack-user-ids`          | Map from GitHub usernames to Slack user IDs (JSON, standard `SecureString`). Created with an empty map (`{}`); set the real one by CLI                                |
-| IAM role `prd-amber-notification-lambda`                        | Execution role: the table, the parameters (two), the log group, and sending to the dead-letter queue                                                                  |
-| CloudWatch log group `/aws/lambda/prd-amber-notification`       | Logs of the function, kept for 3 days                                                                                                                                 |
-| SQS queue `prd-amber-notification-dlq`                          | Keeps failed notifications for 3 days (dead-letter queue). See "Dead-letter queue" below                                                                              |
-| `events:PutEvents` on the deploy role                           | `cd-backend` can send only events with the `source` and `detail-type` above                                                                                           |
+| Resource                                                        | Role                                                                                                                                                                                                                           |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Rules `prd-amber-ecs-deployment-{in-progress,completed,failed}` | Pick up ECS deployment state changes, one rule per `eventName` (default event bus)                                                                                                                                             |
+| Rule `prd-amber-deploy-started`                                 | Picks up the events `cd-backend` sends (`amber.cd-backend` / `Deployment Started`)                                                                                                                                             |
+| Rule targets                                                    | The function `prd-amber-notification`. No input transformer; the event is passed as is. Retries delivery for up to 1 hour and 10 attempts, then the dead-letter queue                                                          |
+| Resource-based policy of the function                           | Lets EventBridge (`events.amazonaws.com`) invoke the function only from the four rules above (scoped with `source_arn`)                                                                                                        |
+| Lambda function `prd-amber-notification`                        | `provided.al2023`, `arm64`, 128 MB, 30-second timeout. The code is deployed by `cd-notifier` ([Deploying the notification Lambda](../cd/notifier.md))                                                                          |
+| Asynchronous invocation config of the function                  | Retries up to 2 times when the function returns an error and drops events older than 1 hour. Failed ones go to the dead-letter queue                                                                                           |
+| DynamoDB table `prd-amber-notification`                         | Per-deployment parent posts and per-step markers (key: `pk`). On-demand; items expire after 3 days by TTL (`expires_at`)                                                                                                       |
+| SSM parameter `/prd-amber/notification/slack-bot-token`         | Slack bot token (standard `SecureString`). Created with a dummy value; set the real one by CLI                                                                                                                                 |
+| SSM parameter `/prd-amber/notification/slack-user-ids`          | Map from GitHub usernames to Slack user IDs (JSON, standard `SecureString`). Created with an empty map (`{}`); set the real one by CLI                                                                                         |
+| IAM role `prd-amber-notification-lambda`                        | Execution role: the table, the parameters (two), the log group, sending to the dead-letter queue, and reading the service deployments of the notified service (`ecs:ListServiceDeployments`, `ecs:DescribeServiceDeployments`) |
+| CloudWatch log group `/aws/lambda/prd-amber-notification`       | Logs of the function, kept for 3 days                                                                                                                                                                                          |
+| SQS queue `prd-amber-notification-dlq`                          | Keeps failed notifications for 3 days (dead-letter queue). See "Dead-letter queue" below                                                                                                                                       |
+| `events:PutEvents` on the deploy role                           | `cd-backend` can send only events with the `source` and `detail-type` above                                                                                                                                                    |
 
 - The ECS rules are split by `eventName` because `eventName` is a fixed value that is safe to filter on
 - Lambda targets do not use a role. The permission to invoke is granted by the function's resource-based policy
@@ -234,5 +258,7 @@ aws sqs receive-message \
 - [chat.postMessage (Slack)](https://docs.slack.dev/reference/methods/chat.postMessage)
 - [chat.update (Slack)](https://docs.slack.dev/reference/methods/chat.update)
 - [reactions.add (Slack)](https://docs.slack.dev/reference/methods/reactions.add)
+- [DescribeServiceDeployments (AWS)](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_DescribeServiceDeployments.html)
+- [Rollback (AWS)](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_Rollback.html)
 - [Formatting text for app surfaces: mentioning users (Slack)](https://docs.slack.dev/messaging/formatting-message-text#mentioning-users)
 - [Formatting text for app surfaces: line breaks (Slack)](https://docs.slack.dev/messaging/formatting-message-text#line-breaks)

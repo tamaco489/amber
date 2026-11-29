@@ -35,7 +35,7 @@ EventBridge のルールがイベントを拾い、通知の Lambda (`backend/cm
 | 最初のイベント        | (下の行と同じ)                                       | 作る (黒、`Deploying`)                                                      |
 | デプロイを始めた      | `Deploy started` (同じタグの流し直しなら `Redeploy`) | バージョン、起動した人、タスク定義、実行のリンクを埋める                    |
 | 進行中                | `Deployment in progress` (黄)                        | 変えない                                                                    |
-| 進行中 (ロールバック) | `Rollback started` (赤)                              | 赤、`Rolling back`                                                          |
+| 進行中 (ロールバック) | `Rollback started` (赤)                              | 変えない (イベントは戻し先のデプロイ ID を持ち、戻し先の親は完了済みのため) |
 | 完了                  | `Deployment completed` (緑)                          | 緑、`Completed`。完了した時刻を足し、スタンプ `:white_check_mark:` を付ける |
 | 失敗                  | `Deployment failed` (赤)                             | 赤、`Failed`。スタンプ `:x:` を付ける                                       |
 
@@ -43,6 +43,30 @@ EventBridge のルールがイベントを拾い、通知の Lambda (`backend/cm
 - 親の状態は進む方向にだけ変わります (完了のあとに遅れて届いた進行中で、`Deploying` に戻りません)
 - 親の `ts` と、手順 (親の作成、返信、書き換え、スタンプ) ごとの済んだ印を、DynamoDB のテーブルに残します。再試行で同じイベントが届いても、同じ返信は 2 回付きません
 - 本文は Lambda が組み立てるため、`reason` などの値に `"` が入っても壊れません
+
+## ロールバック
+
+デプロイが失敗し、ECS が前の版に戻すとき (サーキットブレーカー)、ECS は新しいデプロイを作りません。戻し先 (前の版。例: `v8`) の元のデプロイを進め直します。戻しのイベント (`reason` に `rolling back` がある `SERVICE_DEPLOYMENT_IN_PROGRESS` と、そのあとの `SERVICE_DEPLOYMENT_COMPLETED`) が持つのは、失敗したデプロイではなく戻し先のデプロイ ID です。そのため、上の表のとおり、戻し先のスレッドに返信します。
+
+赤の `Failed to deploy` の投稿を見た人が、本番がいまどの版で動いているかをその場で分かるよう、Lambda は失敗したデプロイのスレッドと親にも書きます。イベントは 2 つのデプロイを結び付けないため、ECS のサービスデプロイから引きます。失敗したデプロイのサービスデプロイは、`rollback.serviceRevisionArn` (戻し先) を持ち、`ROLLBACK_IN_PROGRESS` から `ROLLBACK_SUCCESSFUL` に進みます。
+
+| 書く場所                   | 書くとき         | 書くこと                                                                                                        |
+| -------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------- |
+| 失敗したデプロイのスレッド | 戻し始めたとき   | `Rolling back to v8` (赤)                                                                                       |
+| 失敗したデプロイの親       | 戻し始めたとき   | `Failed to deploy v9: ... (rolling back to v8)`、Status は `Failed (rolling back to v8)`                        |
+| 失敗したデプロイのスレッド | 戻り終わったとき | `Rolled back to v8` (緑)                                                                                        |
+| 失敗したデプロイの親       | 戻り終わったとき | `Failed to deploy v9: ... (rolled back to v8)`、Status は `Failed (rolled back to v8)`。`Rolled back at` を足す |
+| 戻し先のデプロイの親       | 戻り終わったとき | `Deployed v8` (緑) のまま。`Rollbacks to this version` に、戻ってきた回数と最後の時刻を足す                     |
+
+- 投稿に出す版は、戻し先の親のバージョンです。戻し先の親が無いとき (TTL で消えたなど) は、デプロイ ID を出します
+- 戻しは、次のイベントで引きます
+  - 失敗: 失敗したデプロイのサービスデプロイ (`ListServiceDeployments` と `DescribeServiceDeployments`)。まだ `rollback` が無ければ何も書かず、次の 2 つに任せます
+  - 進行中 (ロールバック): このデプロイに戻しているサービスデプロイ (`ListServiceDeployments` を状態で絞る)
+  - 完了: このデプロイに戻している・戻し終わったサービスデプロイ。戻し先の完了は戻り終わったことを表すため、サービスデプロイがまだ `ROLLBACK_IN_PROGRESS` でも、戻り終わったとみなします
+- 失敗と戻しのイベントは、届く順が入れ替わることがあります (戻しが失敗より 6 秒先に届いた例があります)。これらの手順の済んだ印は、イベント ID ではなく失敗したデプロイ ID で作ります。どのイベントが先に戻しを見つけても、返信は 1 件ずつで、親の見え方も同じになります
+- 失敗のイベントを処理する前に戻り終わったときは、その時点で失敗したデプロイの親を `Failed` にします
+- 戻しを引けないとき (権限が無い、サービスデプロイがまだ見つからないなど) は、ログに `failed to look up rollbacks` を出し、通知は続けます。そのための再試行はしません
+- 戻しが失敗したとき (`ROLLBACK_FAILED`) は追いません。スレッドは `Rolling back to ...` のままです
 
 ## デプロイを始めた人へのメンション
 
@@ -65,21 +89,21 @@ EventBridge のルールがイベントを拾い、通知の Lambda (`backend/cm
 
 ## 構成
 
-| リソース                                                         | 役割                                                                                                                                      |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| ルール `prd-amber-ecs-deployment-{in-progress,completed,failed}` | ECS のデプロイの状態の変化を、`eventName` ごとに拾う (default のイベントバス)                                                             |
-| ルール `prd-amber-deploy-started`                                | `cd-backend` が送るイベント (`amber.cd-backend` / `Deployment Started`) を拾う                                                            |
-| ルールのターゲット                                               | 関数 `prd-amber-notification`。入力変換はせず、イベントをそのまま渡す。届けられなければ 1 時間・10 回まで再試行し、 DLQ へ                |
-| 関数のリソースベースのポリシー                                   | EventBridge (`events.amazonaws.com`) が、上の 4 本のルールからだけ関数を呼べる (`source_arn` で絞る)                                      |
-| Lambda の関数 `prd-amber-notification`                           | `provided.al2023`、`arm64`、128 MB、タイムアウト 30 秒。コードは `cd-notifier` が置く ([通知の Lambda のデプロイ](../cd/notifier.ja.md))  |
-| 関数の非同期の呼び出しの設定                                     | 関数がエラーを返したら 2 回まで再試行し、1 時間より古いものは捨てる。失敗したものは DLQ に送る                                            |
-| DynamoDB のテーブル `prd-amber-notification`                     | デプロイごとの親の投稿と、手順ごとの済んだ印 (キーは `pk`)。オンデマンドで、3 日後に TTL (`expires_at`) で消える                          |
-| SSM のパラメータ `/prd-amber/notification/slack-bot-token`       | Slack のボットトークン (標準の `SecureString`)。ダミー値で作り、本物の値は CLI で入れる                                                   |
-| SSM のパラメータ `/prd-amber/notification/slack-user-ids`        | GitHub のユーザー名から Slack のユーザー ID を引く対応表 (JSON、標準の `SecureString`)。空の対応表 (`{}`) で作り、本物の値は CLI で入れる |
-| IAM ロール `prd-amber-notification-lambda`                       | 実行ロール。テーブル、パラメータ (2 つ)、ロググループ、 DLQ への送信                                                                      |
-| CloudWatch のロググループ `/aws/lambda/prd-amber-notification`   | 関数のログを 3 日残す                                                                                                                     |
-| SQS キュー `prd-amber-notification-dlq`                          | 通知に失敗したイベントを 3 日残す (DLQ)。中身は下の「 DLQ 」の節                                                                          |
-| deploy 用のロールの `events:PutEvents`                           | `cd-backend` から送れるのは、上の `source` と `detail-type` の組み合わせのイベントだけ                                                    |
+| リソース                                                         | 役割                                                                                                                                                                                |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ルール `prd-amber-ecs-deployment-{in-progress,completed,failed}` | ECS のデプロイの状態の変化を、`eventName` ごとに拾う (default のイベントバス)                                                                                                       |
+| ルール `prd-amber-deploy-started`                                | `cd-backend` が送るイベント (`amber.cd-backend` / `Deployment Started`) を拾う                                                                                                      |
+| ルールのターゲット                                               | 関数 `prd-amber-notification`。入力変換はせず、イベントをそのまま渡す。届けられなければ 1 時間・10 回まで再試行し、 DLQ へ                                                          |
+| 関数のリソースベースのポリシー                                   | EventBridge (`events.amazonaws.com`) が、上の 4 本のルールからだけ関数を呼べる (`source_arn` で絞る)                                                                                |
+| Lambda の関数 `prd-amber-notification`                           | `provided.al2023`、`arm64`、128 MB、タイムアウト 30 秒。コードは `cd-notifier` が置く ([通知の Lambda のデプロイ](../cd/notifier.ja.md))                                            |
+| 関数の非同期の呼び出しの設定                                     | 関数がエラーを返したら 2 回まで再試行し、1 時間より古いものは捨てる。失敗したものは DLQ に送る                                                                                      |
+| DynamoDB のテーブル `prd-amber-notification`                     | デプロイごとの親の投稿と、手順ごとの済んだ印 (キーは `pk`)。オンデマンドで、3 日後に TTL (`expires_at`) で消える                                                                    |
+| SSM のパラメータ `/prd-amber/notification/slack-bot-token`       | Slack のボットトークン (標準の `SecureString`)。ダミー値で作り、本物の値は CLI で入れる                                                                                             |
+| SSM のパラメータ `/prd-amber/notification/slack-user-ids`        | GitHub のユーザー名から Slack のユーザー ID を引く対応表 (JSON、標準の `SecureString`)。空の対応表 (`{}`) で作り、本物の値は CLI で入れる                                           |
+| IAM ロール `prd-amber-notification-lambda`                       | 実行ロール。テーブル、パラメータ (2 つ)、ロググループ、 DLQ への送信、通知するサービスのサービスデプロイの読み取り (`ecs:ListServiceDeployments`、`ecs:DescribeServiceDeployments`) |
+| CloudWatch のロググループ `/aws/lambda/prd-amber-notification`   | 関数のログを 3 日残す                                                                                                                                                               |
+| SQS キュー `prd-amber-notification-dlq`                          | 通知に失敗したイベントを 3 日残す (DLQ)。中身は下の「 DLQ 」の節                                                                                                                    |
+| deploy 用のロールの `events:PutEvents`                           | `cd-backend` から送れるのは、上の `source` と `detail-type` の組み合わせのイベントだけ                                                                                              |
 
 - ECS のルールを `eventName` ごとに分けているのは、`eventName` が決まった値で、絞り込みに使えるためです
 - Lambda のターゲットはロールを使いません。呼ぶ許可は、関数のリソースベースのポリシーで与えます
@@ -234,5 +258,7 @@ aws sqs receive-message \
 - [chat.postMessage (Slack 公式)](https://docs.slack.dev/reference/methods/chat.postMessage)
 - [chat.update (Slack 公式)](https://docs.slack.dev/reference/methods/chat.update)
 - [reactions.add (Slack 公式)](https://docs.slack.dev/reference/methods/reactions.add)
+- [DescribeServiceDeployments (AWS 公式)](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_DescribeServiceDeployments.html)
+- [Rollback (AWS 公式)](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_Rollback.html)
 - [Formatting text for app surfaces: mentioning users (Slack 公式)](https://docs.slack.dev/messaging/formatting-message-text#mentioning-users)
 - [Formatting text for app surfaces: line breaks (Slack 公式)](https://docs.slack.dev/messaging/formatting-message-text#line-breaks)
