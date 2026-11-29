@@ -3,9 +3,11 @@ package integration_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	awsecs "github.com/aws/aws-sdk-go-v2/service/ecs"
 	"github.com/aws/aws-sdk-go-v2/service/ecs/types"
 
@@ -110,6 +112,27 @@ func (f *fakeSlack) lastParent() slack.Message {
 	return ps[0]
 }
 
+// thread は、ts の投稿のスレッドへの返信
+func (f *fakeSlack) thread(ts string) []slack.Message {
+	var out []slack.Message
+	for _, m := range f.posts {
+		if m.ThreadTS == ts {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// lastUpdateOf は、ts の親の今の見た目 (その親の最後の chat.update。書き換えていなければ空)
+func (f *fakeSlack) lastUpdateOf(ts string) slack.Message {
+	for _, m := range slices.Backward(f.updates) {
+		if m.TS == ts {
+			return m
+		}
+	}
+	return slack.Message{}
+}
+
 // ================================================================================
 // DynamoDB の差し替え (dynamodb.Store と同じ条件で動く)
 // ================================================================================
@@ -190,13 +213,56 @@ func (s *fakeStore) PutParent(_ context.Context, p *deploy.Parent, _ time.Time) 
 // ================================================================================
 
 type fakeECSAPI struct {
+	mu          sync.Mutex
 	deployments []types.ServiceDeploymentBrief // ListServiceDeployments が返すサービスデプロイ
+	details     []types.ServiceDeployment      // DescribeServiceDeployments が返すサービスデプロイ (ListServiceDeployments にも出す)
 	err         error                          // ListServiceDeployments が返すエラー
 }
 
-func (f *fakeECSAPI) ListServiceDeployments(_ context.Context, _ *awsecs.ListServiceDeploymentsInput, _ ...func(*awsecs.Options)) (*awsecs.ListServiceDeploymentsOutput, error) {
+// ListServiceDeployments は、サービスデプロイを返す。入力の status があれば、その状態のものだけを返す
+func (f *fakeECSAPI) ListServiceDeployments(_ context.Context, in *awsecs.ListServiceDeploymentsInput, _ ...func(*awsecs.Options)) (*awsecs.ListServiceDeploymentsOutput, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.err != nil {
 		return nil, f.err
 	}
-	return &awsecs.ListServiceDeploymentsOutput{ServiceDeployments: f.deployments}, nil
+
+	all := slices.Clone(f.deployments)
+	for _, d := range f.details {
+		all = append(all, types.ServiceDeploymentBrief{
+			ServiceDeploymentArn:     d.ServiceDeploymentArn,
+			TargetServiceRevisionArn: d.TargetServiceRevision.Arn,
+			Status:                   d.Status,
+		})
+	}
+	if len(in.Status) == 0 {
+		return &awsecs.ListServiceDeploymentsOutput{ServiceDeployments: all}, nil
+	}
+	var out []types.ServiceDeploymentBrief
+	for _, d := range all {
+		if slices.Contains(in.Status, d.Status) {
+			out = append(out, d)
+		}
+	}
+	return &awsecs.ListServiceDeploymentsOutput{ServiceDeployments: out}, nil
+}
+
+// DescribeServiceDeployments は、details のうち、ARN が入力にあるものを返す
+func (f *fakeECSAPI) DescribeServiceDeployments(_ context.Context, in *awsecs.DescribeServiceDeploymentsInput, _ ...func(*awsecs.Options)) (*awsecs.DescribeServiceDeploymentsOutput, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := &awsecs.DescribeServiceDeploymentsOutput{}
+	for _, d := range f.details {
+		if slices.Contains(in.ServiceDeploymentArns, aws.ToString(d.ServiceDeploymentArn)) {
+			out.ServiceDeployments = append(out.ServiceDeployments, d)
+		}
+	}
+	return out, nil
+}
+
+// setDetails は、サービスデプロイの詳細を入れ替える (デプロイが進んだことを表す)
+func (f *fakeECSAPI) setDetails(ds ...types.ServiceDeployment) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.details = ds
 }

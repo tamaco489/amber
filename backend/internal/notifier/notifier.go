@@ -16,7 +16,7 @@ import (
 type Notifier struct {
 	Slack   Slack                                            // Slack の Web API
 	Store   Store                                            // 親の投稿と手順の記録を残す場所
-	ECS     ECS                                              // ECS の API (デプロイのページの URL を引く)
+	ECS     ECS                                              // ECS の API (デプロイのページの URL と、戻しを引く)
 	Channel string                                           // 投稿するチャンネルの ID
 	Service string                                           // Deployment Started (サービスの名前を持たない) で使う、サービスの名前
 	UserIDs slack.UserIDs                                    // 起動した人にメンションするための、GitHub のユーザー名から Slack のユーザー ID を引く対応表 (nil ならメンションしない)
@@ -83,6 +83,11 @@ func (n *Notifier) Handle(ctx context.Context, raw events.CloudWatchEvent) error
 
 	// 4. スタンプ
 	if err := n.react(ctx, ev, parent); err != nil {
+		return err
+	}
+
+	// 5. 戻し (失敗したデプロイのスレッドと親に、戻し先と戻り終わったことを書く)
+	if err := n.followRollback(ctx, ev); err != nil {
 		return err
 	}
 

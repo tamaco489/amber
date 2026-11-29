@@ -16,6 +16,10 @@
 //	task_definition     S  タスク定義の ARN (同上)
 //	ecs_deployment_url  S  ECS のデプロイのページの URL (ECS のイベントで引けるまでは無い)
 //	completed_at        S  完了した時刻 (RFC 3339)
+//	rollback_to         S  失敗したデプロイの親だけ: 戻し先の版 (戻し始めるまでは無い)
+//	rolled_back_at      S  失敗したデプロイの親だけ: 戻り終わった時刻 (RFC 3339)
+//	rollbacks_from      SS 戻し先のデプロイの親だけ: ここに戻ってきた、失敗したデプロイの ID (戻ってくるまでは無い)
+//	last_rollback_at    S  戻し先のデプロイの親だけ: 最後に戻ってきた時刻 (RFC 3339)
 //	rev                 N  書き換えるたびに 1 ずつ増やす (楽観ロック。同時に届いたイベントが、互いの書き換えを消さないようにする)
 //	expires_at          N  TTL
 //
@@ -31,4 +35,5 @@
 //	<イベント ID>#reply        スレッドへの返信
 //	<イベント ID>#parent       親の書き換え
 //	<イベント ID>#reaction     スタンプ
+//	rollback#<失敗したデプロイ ID>#<手順>  戻しの通知 (戻しごとに 1 つ。失敗・戻し・完了のどのイベントが進めたかによらない。手順は internal/notifier の rollback.go)
 package dynamodb

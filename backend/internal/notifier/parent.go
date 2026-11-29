@@ -99,12 +99,13 @@ func (n *Notifier) parentMessage(p *deploy.Parent) slack.Message {
 	return slack.WithMention(slack.ParentMessage(p), n.parentMention(p))
 }
 
-// updateParent は、イベントを親の状態に反映して保存し、親の投稿を書き換える
+// updateParent は、apply で親を書き換えて保存し、親の投稿を書き換える
 //   - 保存したあと chat.update の前に止まっても、再試行で同じ状態のまま chat.update をやり直す
 //   - ほかの呼び出しと書き込みがぶつかったら、読み直して書き直す
-func (n *Notifier) updateParent(ctx context.Context, ev *deploy.Event) error {
+//   - apply は、読み直すたびに呼ぶ。変わったかどうかを返す
+func (n *Notifier) updateParent(ctx context.Context, deploymentID string, apply func(*deploy.Parent) bool) error {
 	for range maxParentWriteAttempts {
-		next, err := n.saveParent(ctx, ev)
+		next, err := n.saveParent(ctx, deploymentID, apply)
 		if errors.Is(err, dynamodb.ErrConflict) {
 			continue
 		}
@@ -113,21 +114,21 @@ func (n *Notifier) updateParent(ctx context.Context, ev *deploy.Event) error {
 		}
 		return n.Slack.UpdateMessage(ctx, n.parentMessage(next))
 	}
-	return fmt.Errorf("update parent of %s: %w", ev.DeploymentID, dynamodb.ErrConflict)
+	return fmt.Errorf("update parent of %s: %w", deploymentID, dynamodb.ErrConflict)
 }
 
-// saveParent は、今の親にイベントを反映し、変わっていれば保存する。反映したあとの親を返す
-func (n *Notifier) saveParent(ctx context.Context, ev *deploy.Event) (*deploy.Parent, error) {
-	cur, err := n.Store.GetParent(ctx, ev.DeploymentID)
+// saveParent は、今の親に apply を反映し、変わっていれば保存する。反映したあとの親を返す
+func (n *Notifier) saveParent(ctx context.Context, deploymentID string, apply func(*deploy.Parent) bool) (*deploy.Parent, error) {
+	cur, err := n.Store.GetParent(ctx, deploymentID)
 	if err != nil {
 		return nil, err
 	}
 	if cur == nil {
-		return nil, fmt.Errorf("parent of %s is missing", ev.DeploymentID)
+		return nil, fmt.Errorf("parent of %s is missing", deploymentID)
 	}
 
 	next := *cur
-	if !next.Apply(ev) {
+	if !apply(&next) {
 		return &next, nil
 	}
 	next.Rev = cur.Rev + 1

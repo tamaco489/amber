@@ -34,6 +34,11 @@ var testTime = time.Date(2026, 11, 23, 2, 12, 30, 0, time.UTC)
 
 // startedEvent は、cd-backend の Deployment Started のイベントを作る
 func startedEvent(id string, pushed bool) events.CloudWatchEvent {
+	return startedEventOf(id, testDeployment, "v3", pushed)
+}
+
+// startedEventOf は、デプロイ ID が deploymentID、バージョンが version の、cd-backend の Deployment Started のイベントを作る
+func startedEventOf(id, deploymentID, version string, pushed bool) events.CloudWatchEvent {
 	pushedText := "false"
 	if pushed {
 		pushedText = "true"
@@ -44,8 +49,8 @@ func startedEvent(id string, pushed bool) events.CloudWatchEvent {
 		DetailType: deploy.StartedDetailType,
 		Time:       testTime,
 		Detail: mustJSON(map[string]string{
-			"version":        "v3",
-			"deploymentId":   testDeployment,
+			"version":        version,
+			"deploymentId":   deploymentID,
 			"taskDefinition": testTaskDef,
 			"pushed":         pushedText,
 			"actor":          "tamaco489",
@@ -56,6 +61,11 @@ func startedEvent(id string, pushed bool) events.CloudWatchEvent {
 
 // ecsEvent は、ECS の ECS Deployment State Change のイベントを作る
 func ecsEvent(id, eventName, reason string) events.CloudWatchEvent {
+	return ecsEventOf(id, testDeployment, eventName, reason)
+}
+
+// ecsEventOf は、デプロイ ID が deploymentID の、ECS の ECS Deployment State Change のイベントを作る
+func ecsEventOf(id, deploymentID, eventName, reason string) events.CloudWatchEvent {
 	return events.CloudWatchEvent{
 		ID:         id,
 		Source:     deploy.ECSSource,
@@ -65,7 +75,7 @@ func ecsEvent(id, eventName, reason string) events.CloudWatchEvent {
 		Detail: mustJSON(map[string]string{
 			"eventType":    "INFO",
 			"eventName":    eventName,
-			"deploymentId": testDeployment,
+			"deploymentId": deploymentID,
 			"updatedAt":    testTime.Format(time.RFC3339),
 			"reason":       reason,
 		}),

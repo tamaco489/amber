@@ -89,6 +89,19 @@ data "aws_iam_policy_document" "notifier" {
     actions   = ["ecs:ListServiceDeployments"]
     resources = [local.ecs_service_arn]
   }
+
+  # 失敗したデプロイのスレッドに戻し先と戻り終わったことを書くため、サービスデプロイの rollback を読む (backend/internal/ecs)
+  #   - DescribeServiceDeployments は、サービスとサービスデプロイの両方をリソースに取るため、両方を、通知の対象のサービスのものだけに絞る
+  # DOC: https://docs.aws.amazon.com/service-authorization/latest/reference/list_ecs.html
+  # DOC: https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_DescribeServiceDeployments.html
+  statement {
+    sid     = "DescribeServiceDeployments"
+    actions = ["ecs:DescribeServiceDeployments"]
+    resources = [
+      local.ecs_service_arn,
+      local.ecs_service_deployments_arn,
+    ]
+  }
 }
 
 # ================================================================================

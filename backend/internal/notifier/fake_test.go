@@ -74,6 +74,17 @@ func (f *fakeSlack) AddReaction(_ context.Context, channel, ts, name string) err
 	return nil
 }
 
+// thread は、ts の投稿のスレッドへの返信
+func (f *fakeSlack) thread(ts string) []slack.Message {
+	var out []slack.Message
+	for _, m := range f.posts {
+		if m.ThreadTS == ts {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 // parents は、スレッドの外への投稿 (親の投稿)
 func (f *fakeSlack) parents() []slack.Message {
 	return f.postsWhere(false)
@@ -175,11 +186,32 @@ func (s *fakeStore) PutParent(_ context.Context, p *deploy.Parent, _ time.Time) 
 // ================================================================================
 
 type fakeECS struct {
-	mu       sync.Mutex
-	url      string // DeploymentURL が返す URL
-	err      error  // DeploymentURL が返すエラー
-	notFound int    // 先頭の n 回は ecs.ErrNotFound を返す (サービスデプロイがまだ出ていない)
-	calls    int    // DeploymentURL を呼んだ回数
+	mu          sync.Mutex
+	url         string             // DeploymentURL が返す URL
+	err         error              // DeploymentURL が返すエラー
+	notFound    int                // 先頭の n 回は ecs.ErrNotFound を返す (サービスデプロイがまだ出ていない)
+	calls       int                // DeploymentURL を呼んだ回数
+	from        *deploy.Rollback   // RollbackFrom が返す戻し
+	to          []*deploy.Rollback // RollbacksTo が返す戻し
+	rollbackErr error              // RollbackFrom と RollbacksTo が返すエラー
+}
+
+func (f *fakeECS) RollbackFrom(_ context.Context, _ *deploy.Event) (*deploy.Rollback, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.rollbackErr != nil {
+		return nil, f.rollbackErr
+	}
+	return f.from, nil
+}
+
+func (f *fakeECS) RollbacksTo(_ context.Context, _ *deploy.Event) ([]*deploy.Rollback, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.rollbackErr != nil {
+		return nil, f.rollbackErr
+	}
+	return f.to, nil
 }
 
 func (f *fakeECS) DeploymentURL(_ context.Context, _ *deploy.Event) (string, error) {

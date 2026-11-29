@@ -1,6 +1,6 @@
 package ecs
 
-// Client は、ECS の API を呼び、デプロイのページの URL を引く
+// Client は、ECS の API を呼び、デプロイのページの URL と、戻しを引く
 type Client struct {
 	api API // ECS の API
 }

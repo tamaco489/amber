@@ -11,9 +11,29 @@ import (
 
 // fakeAPI は、決めたページを順に返す API (呼び出しの中身を残す)
 type fakeAPI struct {
-	pages [][]types.ServiceDeploymentBrief      // 返すページ (最後のページのほかは nextToken を付ける)
-	err   error                                 // 呼び出しが返すエラー
-	calls []*awsecs.ListServiceDeploymentsInput // 受け取った入力
+	pages         [][]types.ServiceDeploymentBrief          // 一覧で返すページ (最後のページのほかは nextToken を付ける)
+	err           error                                     // 一覧が返すエラー
+	calls         []*awsecs.ListServiceDeploymentsInput     // 一覧で受け取った入力
+	details       map[string]types.ServiceDeployment        // 詳細で返すサービスデプロイ (ARN ごと)
+	describeErr   error                                     // 詳細が返すエラー
+	describeCalls []*awsecs.DescribeServiceDeploymentsInput // 詳細で受け取った入力
+}
+
+func (f *fakeAPI) DescribeServiceDeployments(_ context.Context, in *awsecs.DescribeServiceDeploymentsInput, _ ...func(*awsecs.Options)) (*awsecs.DescribeServiceDeploymentsOutput, error) {
+	f.describeCalls = append(f.describeCalls, in)
+	if f.describeErr != nil {
+		return nil, f.describeErr
+	}
+	out := &awsecs.DescribeServiceDeploymentsOutput{}
+	for _, arn := range in.ServiceDeploymentArns {
+		d, ok := f.details[arn]
+		if !ok {
+			out.Failures = append(out.Failures, types.Failure{Arn: aws.String(arn), Reason: aws.String("MISSING")})
+			continue
+		}
+		out.ServiceDeployments = append(out.ServiceDeployments, d)
+	}
+	return out, nil
 }
 
 func (f *fakeAPI) ListServiceDeployments(_ context.Context, in *awsecs.ListServiceDeploymentsInput, _ ...func(*awsecs.Options)) (*awsecs.ListServiceDeploymentsOutput, error) {

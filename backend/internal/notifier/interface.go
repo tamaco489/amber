@@ -43,4 +43,10 @@ type Store interface {
 type ECS interface {
 	// DeploymentURL は、ECS のイベントのデプロイの、ECS のコンソールのデプロイのページの URL を返す
 	DeploymentURL(ctx context.Context, ev *deploy.Event) (string, error)
+
+	// RollbackFrom は、失敗したデプロイ (イベントのデプロイ) からの戻しを返す。まだ戻し始めていなければ nil
+	RollbackFrom(ctx context.Context, ev *deploy.Event) (*deploy.Rollback, error)
+
+	// RollbacksTo は、イベントのデプロイを戻し先にした戻し (戻している・戻し終わったもの) を返す
+	RollbacksTo(ctx context.Context, ev *deploy.Event) ([]*deploy.Rollback, error)
 }
