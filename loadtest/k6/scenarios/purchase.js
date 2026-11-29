@@ -4,11 +4,11 @@
 //   - 古い版は setup で GET / を 1 回送って読み、繰り返しに渡す。読めなければ試験を始めずに止める (lib/old-version.js)
 //   - 1 件でも失敗すれば閾値を超え、k6 は 99 で終わる
 //   - 渡す値 (BASE_URL、RATE、DURATION、TIMEOUT) は lib/config.js。TIMEOUT は justfile の purchase から 90s を渡す
-import { duration, rate } from "./lib/config.js";
-import { countResponse } from "./lib/count.js";
-import { buildThresholds } from "./lib/metrics.js";
-import { readOldVersion } from "./lib/old-version.js";
-import { postPurchase } from "./lib/purchase.js";
+import { duration, rate } from "../lib/config.js";
+import { countResponse } from "../lib/count.js";
+import { buildThresholds } from "../lib/metrics.js";
+import { readOldVersion } from "../lib/old-version.js";
+import { postPurchase } from "../lib/purchase.js";
 
 // 購入の API が応答を返すまでの時間 (秒。サーバー側の処理の時間)
 //   - backend の purchase の processingTime と合わせる
