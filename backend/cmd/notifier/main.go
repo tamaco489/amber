@@ -2,6 +2,7 @@
 //   - 処理の流れは internal/notifier、テーブルのアイテムの置き方は internal/dynamodb にある
 //   - Slack のボットトークンと、起動した人にメンションするための対応表は、コールドスタートのときに 1 回だけ SSM パラメータストアから読む
 //   - ECS のデプロイのページの URL は、ECS のイベントごとに ListServiceDeployments で引く (実行ロールに ecs:ListServiceDeployments が要る)
+//   - 失敗・戻し・完了のイベントでは、戻しを ListServiceDeployments と DescribeServiceDeployments で引く (実行ロールに ecs:DescribeServiceDeployments が要る)
 //
 // 環境変数:
 //   - TABLE_NAME: 親の投稿と手順の記録を残す DynamoDB のテーブル (パーティションキーは文字列の pk、TTL は expires_at)

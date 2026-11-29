@@ -105,6 +105,21 @@ func TestParentMessage(t *testing.T) {
 	completed := parentWith(deploy.StatusCompleted)
 	completed.CompletedAt = testTime
 
+	rollingBack := parentWith(deploy.StatusRollingBack)
+	rollingBack.RollbackTo = "v2"
+
+	failedRollingBack := parentWith(deploy.StatusFailed)
+	failedRollingBack.RollbackTo = "v2"
+
+	rolledBack := parentWith(deploy.StatusFailed)
+	rolledBack.RollbackTo = "v2"
+	rolledBack.RolledBackAt = testTime
+
+	arrived := parentWith(deploy.StatusCompleted)
+	arrived.CompletedAt = testTime.Add(-time.Hour)
+	arrived.RollbacksFrom = []string{"ecs-svc/201", "ecs-svc/202"}
+	arrived.LastRollbackAt = testTime
+
 	tests := map[string]struct {
 		parent     *deploy.Parent
 		wantHeader string
@@ -148,6 +163,30 @@ func TestParentMessage(t *testing.T) {
 			wantHeader: ":x: Failed to deploy v3: prd-amber-api",
 			wantColor:  slack.ColorDanger,
 			wantBody:   []string{"*Status*\nFailed"},
+		},
+		"戻し始めた、失敗したデプロイ (失敗より先)": {
+			parent:     rollingBack,
+			wantHeader: ":rewind: Rolling back v3: prd-amber-api (to v2)",
+			wantColor:  slack.ColorDanger,
+			wantBody:   []string{"*Status*\nRolling back (to v2)"},
+		},
+		"失敗して、戻している": {
+			parent:     failedRollingBack,
+			wantHeader: ":x: Failed to deploy v3: prd-amber-api (rolling back to v2)",
+			wantColor:  slack.ColorDanger,
+			wantBody:   []string{"*Status*\nFailed (rolling back to v2)"},
+		},
+		"失敗して、戻り終わった": {
+			parent:     rolledBack,
+			wantHeader: ":x: Failed to deploy v3: prd-amber-api (rolled back to v2)",
+			wantColor:  slack.ColorDanger,
+			wantBody:   []string{"*Status*\nFailed (rolled back to v2)", "*Rolled back at*\n2026-11-23 11:12:30 (JST)"},
+		},
+		"戻ってきた、戻し先のデプロイ": {
+			parent:     arrived,
+			wantHeader: ":white_check_mark: Deployed v3: prd-amber-api",
+			wantColor:  slack.ColorSuccess,
+			wantBody:   []string{"*Status*\nCompleted", "*Rollbacks to this version*\n2 (last: 2026-11-23 11:12:30 (JST))"},
 		},
 	}
 

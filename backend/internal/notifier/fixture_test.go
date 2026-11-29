@@ -48,6 +48,11 @@ func startedEvent(id string, pushed bool) events.CloudWatchEvent {
 
 // ecsEvent は、ECS の ECS Deployment State Change のイベントを作る
 func ecsEvent(id, eventName, reason string) events.CloudWatchEvent {
+	return ecsEventOf(id, testDeployment, eventName, reason)
+}
+
+// ecsEventOf は、デプロイ ID が deploymentID の、ECS の ECS Deployment State Change のイベントを作る
+func ecsEventOf(id, deploymentID, eventName, reason string) events.CloudWatchEvent {
 	return events.CloudWatchEvent{
 		ID:         id,
 		Source:     deploy.ECSSource,
@@ -57,7 +62,7 @@ func ecsEvent(id, eventName, reason string) events.CloudWatchEvent {
 		Detail: mustJSON(map[string]string{
 			"eventType":    "INFO",
 			"eventName":    eventName,
-			"deploymentId": testDeployment,
+			"deploymentId": deploymentID,
 			"updatedAt":    testTime.Format(time.RFC3339),
 			"reason":       reason,
 		}),

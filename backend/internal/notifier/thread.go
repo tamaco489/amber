@@ -34,7 +34,7 @@ func (n *Notifier) rewriteParent(ctx context.Context, ev *deploy.Event, created 
 		return nil
 	}
 	return n.step(ctx, ev.ID+"#parent", func() error {
-		return n.updateParent(ctx, ev)
+		return n.updateParent(ctx, ev.DeploymentID, func(p *deploy.Parent) bool { return p.Apply(ev) })
 	})
 }
 

@@ -16,6 +16,10 @@ type Parent struct {
 	TaskDefinition   string    // タスク定義の ARN (同上)
 	ECSDeploymentURL string    // ECS のデプロイのページの URL (ECS のイベントで引けるまでは空)
 	CompletedAt      time.Time // 完了した時刻
+	RollbackTo       string    // 失敗したデプロイの親だけが持つ: 戻し先の版 (戻し先のバージョン。分からなければデプロイ ID)
+	RolledBackAt     time.Time // 失敗したデプロイの親だけが持つ: 戻り終わった時刻
+	RollbacksFrom    []string  // 戻し先のデプロイの親だけが持つ: ここに戻ってきた、失敗したデプロイの ID (並べ替え済み)
+	LastRollbackAt   time.Time // 戻し先のデプロイの親だけが持つ: 最後に戻ってきた時刻
 	Rev              int       // 書き換えるたびに 1 ずつ増やす (楽観ロック)
 }
 
