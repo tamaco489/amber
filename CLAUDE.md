@@ -17,6 +17,7 @@ AWS (東京) に Terraform で構築し、小さな Go のアプリを動かす�
 | `.claude/rules/code/go.md`            | Go のコードの書き方 (パッケージ、分岐、戻り値、コメント、テスト)                    |
 | `.claude/rules/code/k6.md`            | k6 のスクリプトの書き方 (書くのは `k6-author` エージェント、構成、メトリクス、HTTP) |
 | `.claude/rules/code/justfile.md`      | justfile の書き方 (レシピを短くし、長い処理は `<領域>/scripts/` のシェルに切り出す) |
+| `.claude/rules/docs/diagram.md`       | 検証の図 (Excalidraw) の書き方 (置き場所、形、書かないもの)                         |
 
 `docs/` は規約ではなく現状の説明を持つ。**構成を変更したら一緒に更新する。** 英語 (`.md`) と日本語 (`.ja.md`) の両方を揃える。
 
