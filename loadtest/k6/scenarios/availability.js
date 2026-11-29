@@ -4,11 +4,11 @@
 //   - 古い版は setup で 1 回読み、繰り返しに渡す。読めなければ試験を始めずに止める (lib/old-version.js)
 //   - 1 件でも失敗すれば閾値を超え、k6 は 99 で終わる
 //   - 渡す値 (BASE_URL、RATE、DURATION、TIMEOUT) は lib/config.js
-import { duration, rate } from "./lib/config.js";
-import { countResponse } from "./lib/count.js";
-import { buildThresholds } from "./lib/metrics.js";
-import { readOldVersion } from "./lib/old-version.js";
-import { getRoot } from "./lib/root.js";
+import { duration, rate } from "../lib/config.js";
+import { countResponse } from "../lib/count.js";
+import { buildThresholds } from "../lib/metrics.js";
+import { readOldVersion } from "../lib/old-version.js";
+import { getRoot } from "../lib/root.js";
 
 // 前もって作る VU の数は「1 回の繰り返しの時間 × RPS + ゆとり」を目安にする
 //   - 1 回の繰り返しは GET 1 件 (0.1 秒ほど) なので、RPS の 2 倍あれば、応答が 2 秒まで遅れても足りる

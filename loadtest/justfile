@@ -32,12 +32,12 @@ default:
 run rate="10" duration="5m" target="local":
     docker run --rm -i \
         --add-host=host.docker.internal:host-gateway \
-        -v "{{ source_directory() }}/scripts:/scripts:ro" \
+        -v "{{ source_directory() }}/k6:/k6:ro" \
         {{ k6_image }} run \
         -e BASE_URL={{ if target == "local" { local_url } else if target == "prd" { prd_url } else { error("target は local か prd を渡す: " + target) } }} \
         -e RATE={{ rate }} \
         -e DURATION={{ duration }} \
-        /scripts/availability.js
+        /k6/scenarios/availability.js
 
 # 注文の確定に、新旧のクライアント (unit_price を送らない・送る) から同時に送り、版とステータスごとの件数を出す
 #   - 例: just loadtest::checkout 10 10m prd
@@ -49,12 +49,12 @@ run rate="10" duration="5m" target="local":
 checkout rate="10" duration="10m" target="local":
     docker run --rm -i \
         --add-host=host.docker.internal:host-gateway \
-        -v "{{ source_directory() }}/scripts:/scripts:ro" \
+        -v "{{ source_directory() }}/k6:/k6:ro" \
         {{ k6_image }} run \
         -e BASE_URL={{ if target == "local" { local_url } else if target == "prd" { prd_url } else { error("target は local か prd を渡す: " + target) } }} \
         -e RATE={{ rate }} \
         -e DURATION={{ duration }} \
-        /scripts/checkout.js
+        /k6/scenarios/checkout.js
 
 # 購入 (処理に 45 秒かかる) の k6 のタイムアウト。クライアント側 (k6) で、1 件の応答を待つ上限
 #   - 購入の処理の時間 (45 秒。サーバー側) より長くし、デプロイしていないときは応答を待ちきる
@@ -101,7 +101,7 @@ purchase rate="2" duration="12m" target="local" csv="":
     fi
     docker run --rm -i \
         --add-host=host.docker.internal:host-gateway \
-        -v "{{ source_directory() }}/scripts:/scripts:ro" \
+        -v "{{ source_directory() }}/k6:/k6:ro" \
         ${mounts[@]+"${mounts[@]}"} \
         {{ k6_image }} run \
         -e BASE_URL="$base_url" \
@@ -109,7 +109,7 @@ purchase rate="2" duration="12m" target="local" csv="":
         -e DURATION={{ duration }} \
         -e TIMEOUT={{ purchase_timeout }} \
         ${out[@]+"${out[@]}"} \
-        /scripts/purchase.js
+        /k6/scenarios/purchase.js
 
 
 # ==========================================================================================
@@ -135,27 +135,27 @@ serve version:
 # DOC: https://grafana.com/docs/k6/latest/using-k6/environment-variables/
 inspect rate="10" duration="5m":
     docker run --rm -i \
-        -v "{{ source_directory() }}/scripts:/scripts:ro" \
+        -v "{{ source_directory() }}/k6:/k6:ro" \
         {{ k6_image }} inspect --execution-requirements \
         -e RATE={{ rate }} \
         -e DURATION={{ duration }} \
-        /scripts/availability.js
+        /k6/scenarios/availability.js
 
 # checkout.js を読み込み、組み立てた設定 (2 つのシナリオと閾値) を表示する。リクエストは送らない
 inspect-checkout rate="10" duration="10m":
     docker run --rm -i \
-        -v "{{ source_directory() }}/scripts:/scripts:ro" \
+        -v "{{ source_directory() }}/k6:/k6:ro" \
         {{ k6_image }} inspect --execution-requirements \
         -e RATE={{ rate }} \
         -e DURATION={{ duration }} \
-        /scripts/checkout.js
+        /k6/scenarios/checkout.js
 
 # purchase.js を読み込み、組み立てた設定 (シナリオと閾値) を表示する。リクエストは送らない
 inspect-purchase rate="2" duration="12m":
     docker run --rm -i \
-        -v "{{ source_directory() }}/scripts:/scripts:ro" \
+        -v "{{ source_directory() }}/k6:/k6:ro" \
         {{ k6_image }} inspect --execution-requirements \
         -e RATE={{ rate }} \
         -e DURATION={{ duration }} \
         -e TIMEOUT={{ purchase_timeout }} \
-        /scripts/purchase.js
+        /k6/scenarios/purchase.js
