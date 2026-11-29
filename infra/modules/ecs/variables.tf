@@ -91,6 +91,7 @@ variable "target_5xx_rate_threshold" {
   type        = number
   default     = 5
 
+  # 割合は 0 より大きく 100 以下に限る
   validation {
     condition     = var.target_5xx_rate_threshold > 0 && var.target_5xx_rate_threshold <= 100
     error_message = "target_5xx_rate_threshold must be greater than 0 and at most 100."
@@ -102,6 +103,7 @@ variable "target_5xx_min_requests" {
   type        = number
   default     = 20
 
+  # 要求の数の下限は 1 件以上に限る
   validation {
     condition     = var.target_5xx_min_requests >= 1
     error_message = "target_5xx_min_requests must be at least 1."

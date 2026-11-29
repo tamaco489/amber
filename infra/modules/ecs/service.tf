@@ -169,6 +169,7 @@ resource "aws_cloudwatch_metric_alarm" "target_5xx" {
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"
 
+  # アラームが見る値: 1 分間の 5xx の割合 (%)。要求が少ない分は値を出さない
   metric_query {
     id          = "rate"
     expression  = "IF(requests >= ${var.target_5xx_min_requests}, 100 * FILL(errors, 0) / requests)"
@@ -176,9 +177,11 @@ resource "aws_cloudwatch_metric_alarm" "target_5xx" {
     return_data = true
   }
 
+  # 割合の分子: ターゲットが返した 5xx の数
   metric_query {
     id = "errors"
 
+    # ALB 全体の 1 分ごとの合計
     metric {
       namespace   = "AWS/ApplicationELB"
       metric_name = "HTTPCode_Target_5XX_Count"
@@ -188,9 +191,11 @@ resource "aws_cloudwatch_metric_alarm" "target_5xx" {
     }
   }
 
+  # 割合の分母: ALB が受けた要求の数
   metric_query {
     id = "requests"
 
+    # ALB 全体の 1 分ごとの合計
     metric {
       namespace   = "AWS/ApplicationELB"
       metric_name = "RequestCount"
