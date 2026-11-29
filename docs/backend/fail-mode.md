@@ -84,7 +84,7 @@ The expected behavior is below. Whether it actually happens is what the verifica
 
 - `-fail-exit`: The container exits right away, so tasks do not stay RUNNING and keep stopping and restarting. The circuit breaker counts them as failures and rolls back to the previous version
 - `-fail-health`: Tasks reach RUNNING but fail the ALB health check (`/health` returning 200 means healthy). After the health check grace period (`health_check_grace_period`), ECS stops and replaces the tasks, and the circuit breaker counts them as failures
-- `-fail-500`: Tasks reach RUNNING and pass the health check, so the circuit breaker does not act. Requests that reach the new version get 500, and when there are `target_5xx_threshold` (5 by default) or more in a minute, the target 5xx alarm (`prd-amber-api-target-5xx`) fires and the deployment rolls back to the previous version. The alarm does not fire without requests, so keep sending them (with k6, for example) during the deployment
+- `-fail-500`: Tasks reach RUNNING and pass the health check, so the circuit breaker does not act. Requests that reach the new version get 500, and when the 5xx rate in a minute (5xx count / request count) reaches `target_5xx_rate_threshold` % (5% by default), the target 5xx alarm (`prd-amber-api-target-5xx`) fires and the deployment rolls back to the previous version. The alarm does not fire without requests, so keep sending them (with k6, for example) during the deployment
 
 After the rollback, check that the previous version is running by the version that `https://ecs-lab.tamaco-blog.jp/` returns.
 
