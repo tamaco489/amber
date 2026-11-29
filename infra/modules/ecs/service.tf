@@ -152,19 +152,50 @@ resource "aws_appautoscaling_policy" "api_cpu" {
 # Alarm
 # ================================================================================
 
-# デプロイ中のロールバックに使うアラーム (ターゲットが返した 5xx)
+# デプロイ中のロールバックに使うアラーム (ターゲットが返した 5xx の割合)
+#   - 件数ではなく割合で見る。件数の閾値は、流量が多いと少しの 5xx で正常な版を戻し、流量が少ないと多くの 5xx でも鳴らないため
+#   - 1 分間の 5xx の割合 (100 * 5xx の数 / 要求の数) が target_5xx_rate_threshold % 以上で発火する
 #   - ALB 全体のメトリクスのため、blue / green のどちらのターゲットグループの 5xx も数える
-#   - 1 分間に target_5xx_threshold 件以上で発火する。リクエストがない間はデータがないため、正常として扱う
+#   - ALB は 5xx が 0 件の分のデータを送らないため、FILL で 0 として埋める (割合を 0% にする)
+#   - 要求が無い分は、0 での割り算になり、そのデータ点は捨てられる。データが無い分は、正常として扱う
+# DOC: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Create-alarm-on-metric-math-expression.html
+# DOC: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/using-metric-math.html
 resource "aws_cloudwatch_metric_alarm" "target_5xx" {
   alarm_name          = "${local.name_prefix}-api-target-5xx"
-  alarm_description   = "5xx responses from the api targets. Used to roll back ECS deployments."
-  namespace           = "AWS/ApplicationELB"
-  metric_name         = "HTTPCode_Target_5XX_Count"
-  dimensions          = { LoadBalancer = var.alb_arn_suffix }
-  statistic           = "Sum"
-  period              = 60
+  alarm_description   = "Rate (%) of 5xx responses from the api targets. Used to roll back ECS deployments."
   evaluation_periods  = 1
-  threshold           = var.target_5xx_threshold
+  threshold           = var.target_5xx_rate_threshold
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"
+
+  metric_query {
+    id          = "rate"
+    expression  = "100 * FILL(errors, 0) / requests"
+    label       = "Target 5xx rate (%)"
+    return_data = true
+  }
+
+  metric_query {
+    id = "errors"
+
+    metric {
+      namespace   = "AWS/ApplicationELB"
+      metric_name = "HTTPCode_Target_5XX_Count"
+      dimensions  = { LoadBalancer = var.alb_arn_suffix }
+      period      = 60
+      stat        = "Sum"
+    }
+  }
+
+  metric_query {
+    id = "requests"
+
+    metric {
+      namespace   = "AWS/ApplicationELB"
+      metric_name = "RequestCount"
+      dimensions  = { LoadBalancer = var.alb_arn_suffix }
+      period      = 60
+      stat        = "Sum"
+    }
+  }
 }

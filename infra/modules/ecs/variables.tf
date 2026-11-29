@@ -86,8 +86,13 @@ variable "log_retention_days" {
   default     = 3
 }
 
-variable "target_5xx_threshold" {
-  description = "Number of 5xx responses from the targets within a minute that triggers a rollback."
+variable "target_5xx_rate_threshold" {
+  description = "Rate (%) of 5xx responses from the targets within a minute that triggers a rollback."
   type        = number
   default     = 5
+
+  validation {
+    condition     = var.target_5xx_rate_threshold > 0 && var.target_5xx_rate_threshold <= 100
+    error_message = "target_5xx_rate_threshold must be greater than 0 and at most 100."
+  }
 }
