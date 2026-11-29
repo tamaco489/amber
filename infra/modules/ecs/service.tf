@@ -92,10 +92,13 @@ resource "aws_ecs_service" "api" {
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
 
-  # ベイクタイム: ロールバック付きのアラーム (期間 60 秒) を 1〜2 回判定できる長さにする (provider の型は文字列)
+  # ベイクタイム: 5xx のアラームが鳴るまでの遅れより長くする (provider の型は文字列)
+  #   - ECS がアラームを見るのは、デプロイの途中とベイクの間だけ。終わったあとに鳴っても戻さない
+  #   - ローリングでは、古いタスクが draining に入ってから、新しい版にすべての要求が流れる
+  #   - アラームは、5xx の割合が閾値を超えた分から 3〜4 分遅れて鳴る (ALB のメトリクスの遅れと、1 分ごとの判定)
   deployment_configuration {
     strategy             = "ROLLING"
-    bake_time_in_minutes = "2"
+    bake_time_in_minutes = "5"
   }
 
   deployment_circuit_breaker {
