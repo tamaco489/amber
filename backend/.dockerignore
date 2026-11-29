@@ -7,4 +7,5 @@
 !internal/server/
 !internal/health/
 !internal/checkout/
+!internal/purchase/
 !internal/failmode/
