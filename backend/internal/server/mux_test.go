@@ -31,6 +31,17 @@ func TestNewMux(t *testing.T) {
 			wantStatus:  http.StatusOK,
 			wantHandler: "checkout",
 		},
+		"POST の購入は Purchase に渡す": {
+			method:      http.MethodPost,
+			path:        "/v1/purchases",
+			wantStatus:  http.StatusOK,
+			wantHandler: "purchase",
+		},
+		"GET の購入は 405 を返す": {
+			method:     http.MethodGet,
+			path:       "/v1/purchases",
+			wantStatus: http.StatusMethodNotAllowed,
+		},
 		"知らないパスは 404 を返す": {
 			method:     http.MethodGet,
 			path:       "/unknown",
@@ -63,6 +74,7 @@ func TestNewMux(t *testing.T) {
 				Health:   record("health"),
 				Version:  record("version"),
 				Checkout: record("checkout"),
+				Purchase: record("purchase"),
 			})
 
 			rec := httptest.NewRecorder()

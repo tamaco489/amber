@@ -1,6 +1,7 @@
 // api は、ECS のデプロイ戦略を確かめるための検証用アプリ
 //   - /health、/: どの版が動いているかを確かめる (internal/health)
 //   - /v1/carts/{cart_id}/checkout: 注文を確定する (internal/checkout)
+//   - /v1/purchases: 時間をかけて購入を受け付ける (internal/purchase)
 //   - ルーティングとアクセスログは internal/server。ここでは起動と終了、ハンドラーの組み立て (handlers.go) だけを持つ
 //   - 版の名前が -fail-exit / -fail-health / -fail-500 で終わるときは、わざと失敗する (internal/failmode)
 package main

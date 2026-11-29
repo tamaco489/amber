@@ -3,6 +3,6 @@
 //   - アクセスログのミドルウェア
 //   - JSON の応答の書き出し (ハンドラーのパッケージから使う)
 //
-// ハンドラーは cmd/api が組み立てて渡す。ハンドラーのパッケージ (health、checkout) が
+// ハンドラーは cmd/api が組み立てて渡す。ハンドラーのパッケージ (health、checkout、purchase) が
 // このパッケージの WriteJSON を使っても、依存が循環しないようにするため。
 package server

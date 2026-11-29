@@ -3,10 +3,12 @@ package main
 import (
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/tamaco489/amber/backend/internal/checkout"
 	"github.com/tamaco489/amber/backend/internal/failmode"
 	"github.com/tamaco489/amber/backend/internal/health"
+	"github.com/tamaco489/amber/backend/internal/purchase"
 	"github.com/tamaco489/amber/backend/internal/server"
 )
 
@@ -18,6 +20,7 @@ func newHandlers(version string, mode failmode.Mode, logger *slog.Logger) *serve
 		Health:   health.Check,
 		Version:  health.Version(version),
 		Checkout: checkout.Handle(version),
+		Purchase: purchase.Handle(version, time.Sleep),
 	}
 	switch mode {
 	case failmode.Health:
