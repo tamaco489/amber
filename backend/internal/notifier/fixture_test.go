@@ -6,6 +6,7 @@ import (
 
 	"github.com/aws/aws-lambda-go/events"
 
+	"github.com/tamaco489/amber/backend/internal/alarm"
 	"github.com/tamaco489/amber/backend/internal/deploy"
 )
 
@@ -76,6 +77,34 @@ var (
 	evRollback   = ecsEvent("ev-rollback", deploy.ECSInProgress, "ECS deployment circuit breaker: rolling back to deploymentId ecs-svc/111.")
 	evCompleted  = ecsEvent("ev-completed", deploy.ECSCompleted, "ECS deployment ecs-svc/1234567890 completed.")
 	evFailed     = ecsEvent("ev-failed", deploy.ECSFailed, "ECS deployment circuit breaker: task failed to start.")
+)
+
+// アラームのテストで使う値
+const (
+	testAlertChannel = "C0ALERT"
+	testAlarmName    = "prd-amber-api-target-5xx"
+)
+
+// alarmEvent は、アラームの状態が previous から state に変わった、CloudWatch Alarm State Change のイベントを作る
+func alarmEvent(id string, previous, state alarm.State) events.CloudWatchEvent {
+	return events.CloudWatchEvent{
+		ID:         id,
+		Source:     alarm.Source,
+		DetailType: alarm.DetailType,
+		Region:     "ap-northeast-1",
+		Time:       testTime,
+		Detail: mustJSON(map[string]any{
+			"alarmName":     testAlarmName,
+			"state":         map[string]string{"value": string(state), "reason": "Threshold Crossed"},
+			"previousState": map[string]string{"value": string(previous), "reason": "previous"},
+		}),
+	}
+}
+
+// よく使うアラームのイベント
+var (
+	evAlarm = alarmEvent("ev-alarm", alarm.StateOK, alarm.StateAlarm)
+	evOK    = alarmEvent("ev-ok", alarm.StateAlarm, alarm.StateOK)
 )
 
 func mustJSON(v any) []byte {

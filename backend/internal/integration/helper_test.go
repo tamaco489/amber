@@ -60,3 +60,26 @@ func assertTexts(t *testing.T, kind string, msgs []slack.Message, want []string)
 		}
 	}
 }
+
+// assertAlarmMessage は、本文 (text)、帯の色、ブロックの文を確かめる
+func assertAlarmMessage(t *testing.T, m slack.Message, wantText, wantColor string, wantBody []string) {
+	t.Helper()
+	if m.Text != wantText {
+		t.Errorf("text = %q, want %q", m.Text, wantText)
+	}
+	if got := colorOf(m); got != wantColor {
+		t.Errorf("color = %q, want %q", got, wantColor)
+	}
+	body := bodyOf(m)
+	for _, w := range wantBody {
+		if !strings.Contains(body, w) {
+			t.Errorf("body does not contain %q:\n%s", w, body)
+		}
+	}
+}
+
+// mrkdwn は、Slack に届く本文に埋め込まれた形 (&、<、> をエスケープした形) にする
+//   - アラームの理由は「OK -> ALARM」のように > を含むため、本文では &gt; になる
+func mrkdwn(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+}

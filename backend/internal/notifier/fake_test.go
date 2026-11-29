@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tamaco489/amber/backend/internal/alarm"
 	"github.com/tamaco489/amber/backend/internal/deploy"
 	"github.com/tamaco489/amber/backend/internal/dynamodb"
 	"github.com/tamaco489/amber/backend/internal/ecs"
@@ -120,10 +121,38 @@ type fakeStore struct {
 	lease   time.Duration            // 手順の印の期限
 	steps   map[string]*fakeStep     // 手順のキーごとの記録
 	parents map[string]deploy.Parent // デプロイ ID ごとの親の投稿
+	alarms  map[string]alarm.Parent  // アラームの名前ごとの ALARM の親の投稿
+	putErrs int                      // PutAlarm を、次の n 回だけ失敗させる
 }
 
 func newFakeStore() *fakeStore {
-	return &fakeStore{lease: dynamodb.DefaultLeaseTime, steps: map[string]*fakeStep{}, parents: map[string]deploy.Parent{}}
+	return &fakeStore{
+		lease:   dynamodb.DefaultLeaseTime,
+		steps:   map[string]*fakeStep{},
+		parents: map[string]deploy.Parent{},
+		alarms:  map[string]alarm.Parent{},
+	}
+}
+
+func (s *fakeStore) GetAlarm(_ context.Context, name string) (*alarm.Parent, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.alarms[name]
+	if !ok {
+		return nil, nil
+	}
+	return &p, nil
+}
+
+func (s *fakeStore) PutAlarm(_ context.Context, p *alarm.Parent, _ time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.putErrs > 0 {
+		s.putErrs--
+		return fmt.Errorf("fake %s failure", "PutAlarm")
+	}
+	s.alarms[p.Name] = *p
+	return nil
 }
 
 func (s *fakeStore) Claim(_ context.Context, key string, now time.Time) (dynamodb.ClaimResult, error) {

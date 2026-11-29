@@ -16,6 +16,7 @@ const (
 	testParentTS   = "1700000000.000001"
 	testTaskDef    = "arn:aws:ecs:ap-northeast-1:111122223333:task-definition/prd-amber-api:7"
 	testRunURL     = "https://github.com/tamaco489/amber/actions/runs/1"
+	testAlarmName  = "prd-amber-api-target-5xx"
 )
 
 // testTime は、テストの時刻
