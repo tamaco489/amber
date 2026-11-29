@@ -157,7 +157,8 @@ resource "aws_appautoscaling_policy" "api_cpu" {
 #   - 1 分間の 5xx の割合 (100 * 5xx の数 / 要求の数) が target_5xx_rate_threshold % 以上で発火する
 #   - ALB 全体のメトリクスのため、blue / green のどちらのターゲットグループの 5xx も数える
 #   - ALB は 5xx が 0 件の分のデータを送らないため、FILL で 0 として埋める (割合を 0% にする)
-#   - 要求が無い分は、0 での割り算になり、そのデータ点は捨てられる。データが無い分は、正常として扱う
+#   - 1 分間の要求が target_5xx_min_requests 件より少ない分は、判定しない (IF の偽の値を書かず、データ点を捨てる)
+#     要求が数件しかないと、1 件の 5xx で割合が大きくなり、正常な版を戻してしまうため。データが無い分は、正常として扱う
 # DOC: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Create-alarm-on-metric-math-expression.html
 # DOC: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/using-metric-math.html
 resource "aws_cloudwatch_metric_alarm" "target_5xx" {
@@ -170,7 +171,7 @@ resource "aws_cloudwatch_metric_alarm" "target_5xx" {
 
   metric_query {
     id          = "rate"
-    expression  = "100 * FILL(errors, 0) / requests"
+    expression  = "IF(requests >= ${var.target_5xx_min_requests}, 100 * FILL(errors, 0) / requests)"
     label       = "Target 5xx rate (%)"
     return_data = true
   }

@@ -96,3 +96,14 @@ variable "target_5xx_rate_threshold" {
     error_message = "target_5xx_rate_threshold must be greater than 0 and at most 100."
   }
 }
+
+variable "target_5xx_min_requests" {
+  description = "Minimum number of requests within a minute for the 5xx rate alarm to evaluate. Minutes with fewer requests are skipped."
+  type        = number
+  default     = 20
+
+  validation {
+    condition     = var.target_5xx_min_requests >= 1
+    error_message = "target_5xx_min_requests must be at least 1."
+  }
+}
