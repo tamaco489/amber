@@ -66,50 +66,14 @@ purchase_timeout := "90s"
 #   - 1 件が約 45 秒かかるため、処理中のリクエストが、いつも 45 × rate 件ほどある
 #   - duration が過ぎたあと、処理中の分の応答を待つため、終わるまで最大で 2 分ほど延びる (purchase.js の gracefulStop)
 #   - 1 件でも失敗すれば 99 で終わる。送り先と値の渡し方は run と同じ
-#   - 端末の出力はそのまま。csv を渡したときだけ、1 件ごとの記録 (時刻、値、タグ) を --out csv でそのパスに書く
-#     - パスは、just を実行したディレクトリーからの相対か絶対のパスで、tmp/k6/logs/ の下に限る (それ以外は k6 を動かす前に止める)
-#     - k6 はコンテナで動くため、tmp/k6/logs/ をコンテナの /work/tmp/k6/logs にマウントし、/work からの同じ相対パスに書く
-#     - 書き出し先のディレクトリーが無ければ作る
-# DOC: https://grafana.com/docs/k6/latest/results-output/real-time/csv/
-# DOC: https://grafana.com/docs/k6/latest/results-output/real-time/json/
+#   - 端末の出力はそのまま。csv を渡したときだけ、1 件ごとの記録を tmp/k6/logs/ の下のそのパスに書く (処理は scripts/purchase.sh)
+#   - csv の相対パスは、just を実行したディレクトリーから読むため、invocation_directory() を渡す
 # DOC: https://just.systems/man/en/functions.html
-# DOC: https://just.systems/man/en/script-recipes.html
 [doc("購入に一定の RPS で送り、失敗の種類と新旧の版ごとの件数を出す (csv を渡せば 1 件ごとの記録も書く)")]
 purchase rate="2" duration="12m" target="local" csv="":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    base_url={{ quote(if target == "local" { local_url } else if target == "prd" { prd_url } else { error("target は local か prd を渡す: " + target) }) }}
-    csv={{ quote(csv) }}
-    root={{ quote(justfile_directory()) }}
-    mounts=()
-    out=()
-    if [[ -n "$csv" ]]; then
-        if [[ "$csv" != /* ]]; then
-            csv={{ quote(invocation_directory()) }}/"$csv"
-        fi
-        if [[ "/$csv/" == */../* || "/$csv/" == */./* ]]; then
-            echo "csv のパスに . と .. は使えない: $csv" >&2
-            exit 1
-        fi
-        if [[ "$csv" != "$root/tmp/k6/logs/"?* ]]; then
-            echo "csv のパスは tmp/k6/logs/ の下にする: $csv" >&2
-            exit 1
-        fi
-        mkdir -p "$(dirname "$csv")"
-        mounts=(-v "$root/tmp/k6/logs:/work/tmp/k6/logs" -w /work)
-        out=(--out "csv=${csv#"$root/"}")
-    fi
-    docker run --rm -i \
-        --add-host=host.docker.internal:host-gateway \
-        -v "{{ source_directory() }}/k6:/k6:ro" \
-        ${mounts[@]+"${mounts[@]}"} \
-        {{ k6_image }} run \
-        -e BASE_URL="$base_url" \
-        -e RATE={{ rate }} \
-        -e DURATION={{ duration }} \
-        -e TIMEOUT={{ purchase_timeout }} \
-        ${out[@]+"${out[@]}"} \
-        /k6/scenarios/purchase.js
+    scripts/purchase.sh {{ quote(justfile_directory()) }} {{ quote(invocation_directory()) }} {{ quote(k6_image) }} \
+        {{ quote(if target == "local" { local_url } else if target == "prd" { prd_url } else { error("target は local か prd を渡す: " + target) }) }} \
+        {{ quote(rate) }} {{ quote(duration) }} {{ quote(purchase_timeout) }} {{ quote(csv) }}
 
 
 # ==========================================================================================
