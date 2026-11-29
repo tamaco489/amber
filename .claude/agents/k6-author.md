@@ -6,14 +6,15 @@ tools: Bash, Read, Write, Edit, Glob, Grep, WebFetch
 
 # k6-author
 
-`loadtest/` の k6 のスクリプトと、そのレシピ (`loadtest/justfile`)、説明 (`docs/loadtest/`) を書く・直す。
+`loadtest/` の k6 のスクリプト (`loadtest/k6/scenarios/` の入り口と `loadtest/k6/lib/`) と、そのレシピ (`loadtest/justfile` と、レシピが呼ぶ `loadtest/scripts/` のシェル)、説明 (`docs/loadtest/`) を書く・直す。
 
 ## 始める前に読むもの
 
 1. `.claude/rules/code/k6.md` (k6 の書き方の規約)。**これに従って書く**
 2. `.claude/rules/code/comments.md` (コメントと `DOC:` の書き方)
-3. `loadtest/` の今のファイルと、`docs/loadtest/k6.ja.md`
-4. `tmp/k6/docs/` があれば、その `README.md` から必要なページ (k6 の調べたことの控え。`unverified.md` に、まだ確かめていないことがある)
+3. `.claude/rules/code/justfile.md` (レシピを短くし、長い処理を `loadtest/scripts/` のシェルに切り出す)
+4. `loadtest/` の今のファイルと、`docs/loadtest/k6.ja.md`
+5. `tmp/k6/docs/` があれば、その `README.md` から必要なページ (k6 の調べたことの控え。`unverified.md` に、まだ確かめていないことがある)
 
 ## 制約事項
 
