@@ -123,6 +123,7 @@ data "archive_file" "notifier_placeholder" {
 }
 
 # デプロイの EventBridge のイベントを受け、デプロイごとに 1 つの Slack のスレッドにまとめる関数 (backend/cmd/notifier)
+#   - 5xx のアラームの状態の変化 (rule_alarm.tf) も受け、アラートのチャンネルに通知する
 #   - provided.al2023 の arm64。実行ファイルの名前は bootstrap (just backend::build-notifier と cd-notifier が同じ条件でビルドする)
 #   - タイムアウトの 30 秒は、手順の印の期限 (backend/internal/dynamodb の DefaultLeaseTime、60 秒) より短くする
 #     (期限より長く動くと、再試行の呼び出しが同じ手順を並べて進めるため)
@@ -149,6 +150,7 @@ resource "aws_lambda_function" "notifier" {
       SLACK_TOKEN_PARAMETER    = aws_ssm_parameter.slack_bot_token.name
       SLACK_USER_IDS_PARAMETER = aws_ssm_parameter.slack_user_ids.name
       SLACK_CHANNEL_ID         = var.slack_channel_id
+      SLACK_ALERT_CHANNEL_ID   = var.slack_alert_channel_id
       SERVICE_NAME             = local.ecs_service_name
     }
   }

@@ -62,3 +62,8 @@ variable "slack_channel_id" {
   description = "ID of the Slack channel to post the deployment notifications to."
   type        = string
 }
+
+variable "slack_alert_channel_id" {
+  description = "ID of the Slack channel to post the alarm notifications to."
+  type        = string
+}

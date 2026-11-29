@@ -22,10 +22,15 @@ locals {
   deploy_event_source      = "amber.cd-backend"
   deploy_event_detail_type = "Deployment Started"
 
+  # アラートのチャンネルに通知する、5xx の割合のアラームの名前
+  #   - アラームも enable_runtime = false の間は存在しないため、modules/ecs と同じ命名規則で組み立てる (modules/ecs の名前を変えたら合わせる)
+  target_5xx_alarm_name = "${local.ecs_service_name}-target-5xx"
+
   # 通知のルール (DLQ への送信の許可に使う)
   rule_arns = concat(
     [for rule in aws_cloudwatch_event_rule.ecs_deployment : rule.arn],
     [aws_cloudwatch_event_rule.deploy_started.arn],
+    [aws_cloudwatch_event_rule.alarm.arn],
   )
 
   # 届けられなかったときの再試行 (ルールから Lambda へ。古さの上限は Lambda の非同期の呼び出しの設定でも使う)
