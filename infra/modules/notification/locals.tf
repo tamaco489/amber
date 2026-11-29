@@ -13,6 +13,9 @@ locals {
   ecs_service_name = "${local.name_prefix}-api"
   ecs_service_arn  = "arn:aws:ecs:${local.region}:${local.account_id}:service/${local.name_prefix}/${local.ecs_service_name}"
 
+  # 通知する ECS のサービスの、サービスデプロイ (DescribeServiceDeployments のリソース)
+  ecs_service_deployments_arn = "arn:aws:ecs:${local.region}:${local.account_id}:service-deployment/${local.name_prefix}/${local.ecs_service_name}/*"
+
   # cd-backend が送る、デプロイを始めたことのイベント
   #   - source は aws. で始められない (AWS のサービスのイベントと区別するため)
   #   - cd-backend の notify-deploy-started.sh と、deploy 用のロールの PutEvents の条件で、同じ値を使う
