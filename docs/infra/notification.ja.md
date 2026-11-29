@@ -5,11 +5,12 @@
 [ドキュメント一覧](../README.ja.md) に戻る。
 
 デプロイの状態の変化を、Slack のチャンネル `#amber-prd-deploy` に投稿します。
+5xx の割合のアラーム `prd-amber-api-target-5xx` の状態の変化は、アラート用のチャンネル `#amber-prd-alert` に投稿します (下の「アラームの通知」)。
 EventBridge のルールがイベントを拾い、通知の Lambda (`backend/cmd/notifier`) を呼びます。Lambda は Slack の Web API を呼び、1 回のデプロイの通知を 1 つのスレッドにまとめます。
 定義は `infra/modules/notification/` にあります。
 
-1. ECS と `cd-backend` が、デプロイのイベントを default のイベントバスに送る
-2. EventBridge のルール (4 本) が拾い、イベントをそのまま Lambda `prd-amber-notification` に渡す (非同期の呼び出し)
+1. ECS と `cd-backend` がデプロイのイベントを、CloudWatch がアラームのイベントを、default のイベントバスに送る
+2. EventBridge のルール (デプロイの 4 本と、アラームの 1 本) が拾い、イベントをそのまま Lambda `prd-amber-notification` に渡す (非同期の呼び出し)
 3. Lambda が、Slack の `chat.postMessage` (親と返信)、`chat.update` (親の書き換え)、`reactions.add` (スタンプ) を呼ぶ
 4. 失敗したものは、SQS の DLQ (デッドレターキュー) `prd-amber-notification-dlq` に入る (ルールが Lambda に届けられなかったときと、Lambda が再試行しても失敗したときの両方)
 
@@ -68,6 +69,27 @@ EventBridge のルールがイベントを拾い、通知の Lambda (`backend/cm
 - 戻しを引けないとき (権限が無い、サービスデプロイがまだ見つからないなど) は、ログに `failed to look up rollbacks` を出し、通知は続けます。そのための再試行はしません
 - 戻しが失敗したとき (`ROLLBACK_FAILED`) は追いません。スレッドは `Rolling back to ...` のままです
 
+## アラームの通知
+
+5xx の割合のアラーム `prd-amber-api-target-5xx` (`modules/ecs`) の状態が変わったら、アラート用のチャンネル `#amber-prd-alert` に投稿します。デプロイの通知と同じ Lambda が受け、入口でイベントの `source` と `detail-type` を見て、アラームの流れに分けます。
+
+| 届いた状態の変化                    | 書く場所     | 書くこと                                                                                                                                       |
+| ----------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| ALARM になった (前の状態は問わない) | 親の投稿     | `:rotating_light: Alarm: prd-amber-api-target-5xx` (赤)。Status は `ALARM`、ALARM になった時刻、理由、アラームのページのリンク                 |
+| ALARM から OK に戻った              | 親のスレッド | `:white_check_mark: Back to OK: prd-amber-api-target-5xx` (緑)。`ALARM → OK`、OK に戻った理由と時刻                                            |
+| ALARM から OK に戻った              | 親の書き換え | `:white_check_mark: Alarm resolved: prd-amber-api-target-5xx` (緑)。Status は `OK (resolved)`。`Resolved at` を足す (ALARM になった理由は残す) |
+
+- 届けるのは、ALARM になったときと、ALARM から OK に戻ったときだけです。データ不足 (`INSUFFICIENT_DATA`) との行き来 (`enable_runtime = true` で作り直した直後など) は、ルールで落とします (Lambda も通知しません)
+- オートスケーリングが作るアラーム (`TargetTracking-...`) は対象にしません。AlarmLow は、ふだんから ALARM のままのためです
+- アラームには起動した人がいないため、親の投稿、OK の返信、親の書き換えのすべてで、対応表 (`/prd-amber/notification/slack-user-ids`) にいる全員にメンションします。対応表が空か読めなければ、メンションせずに通知します
+- ALARM の親の `ts` は、デプロイと同じ DynamoDB のテーブルに、アラームの名前ごとに 1 つ残します (`pk = alarm#<アラームの名前>`)。新しい ALARM が届くと、新しい親を投稿して置き換えます
+- 手順 (親の投稿、OK の返信、親の書き換え) の済んだ印も、デプロイと同じ仕組みで残します。再試行で同じイベントが届いても、同じ投稿は 2 回付きません
+- OK が届いたときに、解消していない ALARM の親が無ければ (ALARM の通知が落ちた、3 日の TTL で消えたなど)、投稿せずに、関数のログに `skip ok; no open alarm parent` を出して終えます
+- 解消しないまま次の ALARM が届いたとき (ALARM → データ不足 → ALARM など) は、新しい親を作ります。前の親は赤のまま残ります
+- 関数の環境変数 `SLACK_ALERT_CHANNEL_ID` が無いときは、アラームのイベントをログに残して飛ばします (デプロイの通知は止めません)
+
+仕様: [Alarm events and EventBridge (AWS 公式)](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch-and-eventbridge.html)
+
 ## デプロイを始めた人へのメンション
 
 デプロイを始めた人 (`Triggered by` の GitHub のユーザー) に、Slack でメンションします。メンションを付けて新しく送る投稿は、1 回のデプロイで 1 つだけです。
@@ -89,22 +111,24 @@ EventBridge のルールがイベントを拾い、通知の Lambda (`backend/cm
 
 ## 構成
 
-| リソース                                                         | 役割                                                                                                                                                                                |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ルール `prd-amber-ecs-deployment-{in-progress,completed,failed}` | ECS のデプロイの状態の変化を、`eventName` ごとに拾う (default のイベントバス)                                                                                                       |
-| ルール `prd-amber-deploy-started`                                | `cd-backend` が送るイベント (`amber.cd-backend` / `Deployment Started`) を拾う                                                                                                      |
-| ルールのターゲット                                               | 関数 `prd-amber-notification`。入力変換はせず、イベントをそのまま渡す。届けられなければ 1 時間・10 回まで再試行し、 DLQ へ                                                          |
-| 関数のリソースベースのポリシー                                   | EventBridge (`events.amazonaws.com`) が、上の 4 本のルールからだけ関数を呼べる (`source_arn` で絞る)                                                                                |
-| Lambda の関数 `prd-amber-notification`                           | `provided.al2023`、`arm64`、128 MB、タイムアウト 30 秒。コードは `cd-notifier` が置く ([通知の Lambda のデプロイ](../cd/notifier.ja.md))                                            |
-| 関数の非同期の呼び出しの設定                                     | 関数がエラーを返したら 2 回まで再試行し、1 時間より古いものは捨てる。失敗したものは DLQ に送る                                                                                      |
-| DynamoDB のテーブル `prd-amber-notification`                     | デプロイごとの親の投稿と、手順ごとの済んだ印 (キーは `pk`)。オンデマンドで、3 日後に TTL (`expires_at`) で消える                                                                    |
-| SSM のパラメータ `/prd-amber/notification/slack-bot-token`       | Slack のボットトークン (標準の `SecureString`)。ダミー値で作り、本物の値は CLI で入れる                                                                                             |
-| SSM のパラメータ `/prd-amber/notification/slack-user-ids`        | GitHub のユーザー名から Slack のユーザー ID を引く対応表 (JSON、標準の `SecureString`)。空の対応表 (`{}`) で作り、本物の値は CLI で入れる                                           |
-| IAM ロール `prd-amber-notification-lambda`                       | 実行ロール。テーブル、パラメータ (2 つ)、ロググループ、 DLQ への送信、通知するサービスのサービスデプロイの読み取り (`ecs:ListServiceDeployments`、`ecs:DescribeServiceDeployments`) |
-| CloudWatch のロググループ `/aws/lambda/prd-amber-notification`   | 関数のログを 3 日残す                                                                                                                                                               |
-| SQS キュー `prd-amber-notification-dlq`                          | 通知に失敗したイベントを 3 日残す (DLQ)。中身は下の「 DLQ 」の節                                                                                                                    |
-| deploy 用のロールの `events:PutEvents`                           | `cd-backend` から送れるのは、上の `source` と `detail-type` の組み合わせのイベントだけ                                                                                              |
+| リソース                                                         | 役割                                                                                                                                                                                                      |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ルール `prd-amber-ecs-deployment-{in-progress,completed,failed}` | ECS のデプロイの状態の変化を、`eventName` ごとに拾う (default のイベントバス)                                                                                                                             |
+| ルール `prd-amber-deploy-started`                                | `cd-backend` が送るイベント (`amber.cd-backend` / `Deployment Started`) を拾う                                                                                                                            |
+| ルール `prd-amber-alarm-state-change`                            | アラーム `prd-amber-api-target-5xx` の `CloudWatch Alarm State Change` のうち、ALARM になったものと、ALARM から OK に戻ったものを拾う (`$or`)。アラームの名前は、`modules/ecs` と同じ命名規則で組み立てる |
+| ルールのターゲット                                               | 関数 `prd-amber-notification`。入力変換はせず、イベントをそのまま渡す。届けられなければ 1 時間・10 回まで再試行し、 DLQ へ                                                                                |
+| 関数のリソースベースのポリシー                                   | EventBridge (`events.amazonaws.com`) が、上の 5 本のルールからだけ関数を呼べる (`source_arn` で絞る)                                                                                                      |
+| Lambda の関数 `prd-amber-notification`                           | `provided.al2023`、`arm64`、128 MB、タイムアウト 30 秒。コードは `cd-notifier` が置く ([通知の Lambda のデプロイ](../cd/notifier.ja.md))                                                                  |
+| 関数の非同期の呼び出しの設定                                     | 関数がエラーを返したら 2 回まで再試行し、1 時間より古いものは捨てる。失敗したものは DLQ に送る                                                                                                            |
+| DynamoDB のテーブル `prd-amber-notification`                     | デプロイごとの親の投稿、アラームごとの ALARM の親の投稿と、手順ごとの済んだ印 (キーは `pk`)。オンデマンドで、3 日後に TTL (`expires_at`) で消える                                                         |
+| SSM のパラメータ `/prd-amber/notification/slack-bot-token`       | Slack のボットトークン (標準の `SecureString`)。ダミー値で作り、本物の値は CLI で入れる                                                                                                                   |
+| SSM のパラメータ `/prd-amber/notification/slack-user-ids`        | GitHub のユーザー名から Slack のユーザー ID を引く対応表 (JSON、標準の `SecureString`)。空の対応表 (`{}`) で作り、本物の値は CLI で入れる                                                                 |
+| IAM ロール `prd-amber-notification-lambda`                       | 実行ロール。テーブル、パラメータ (2 つ)、ロググループ、 DLQ への送信、通知するサービスのサービスデプロイの読み取り (`ecs:ListServiceDeployments`、`ecs:DescribeServiceDeployments`)                       |
+| CloudWatch のロググループ `/aws/lambda/prd-amber-notification`   | 関数のログを 3 日残す                                                                                                                                                                                     |
+| SQS キュー `prd-amber-notification-dlq`                          | 通知に失敗したイベントを 3 日残す (DLQ)。中身は下の「 DLQ 」の節                                                                                                                                          |
+| deploy 用のロールの `events:PutEvents`                           | `cd-backend` から送れるのは、上の `source` と `detail-type` の組み合わせのイベントだけ                                                                                                                    |
 
+- アラームは `enable_runtime = false` で消える `modules/ecs` にありますが、ルールは置いておくだけでは料金がかからないため、`modules/notification` に常に置きます
 - ECS のルールを `eventName` ごとに分けているのは、`eventName` が決まった値で、絞り込みに使えるためです
 - Lambda のターゲットはロールを使いません。呼ぶ許可は、関数のリソースベースのポリシーで与えます
 - Terraform は、パラメータを書き込み専用の `value_wo` で書くため、CLI で入れた本物のトークンと対応表は state に入りません
@@ -121,7 +145,9 @@ EventBridge のルールがイベントを拾い、通知の Lambda (`backend/cm
 | `chat:write`      | `chat.postMessage` (親と返信)、`chat.update` (親の書き換え) |
 | `reactions:write` | `reactions.add` (完了と失敗のスタンプ)                      |
 
-ボットは、チャンネル `#amber-prd-deploy` に招待しておきます。
+ボットは、チャンネル `#amber-prd-deploy` と `#amber-prd-alert` の両方に招待しておきます。
+
+チャンネルの ID は、`infra/envs/prd/terraform.tfvars` の `slack_channel_id` (デプロイ) と `slack_alert_channel_id` (アラーム) に書きます。関数の環境変数 `SLACK_CHANNEL_ID` と `SLACK_ALERT_CHANNEL_ID` になります。
 
 ## ボットトークンを入れる
 
@@ -262,3 +288,5 @@ aws sqs receive-message \
 - [Rollback (AWS 公式)](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_Rollback.html)
 - [Formatting text for app surfaces: mentioning users (Slack 公式)](https://docs.slack.dev/messaging/formatting-message-text#mentioning-users)
 - [Formatting text for app surfaces: line breaks (Slack 公式)](https://docs.slack.dev/messaging/formatting-message-text#line-breaks)
+- [Alarm events and EventBridge (AWS 公式)](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch-and-eventbridge.html)
+- [Content filtering in Amazon EventBridge event patterns (AWS 公式)](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-create-pattern-operators.html)
