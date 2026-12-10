@@ -120,13 +120,21 @@ data "aws_iam_policy_document" "plan_deny_secret_reads" {
   }
 
   # KMS での復号
-  #   - amber のパラメーター (SecureString) の復号も拒否する。PR のコードから Slack のトークンを読み出させないため
-  #   - SSM の GetParameter は amber のパラメーターに許すが、復号できないため、暗号文のままになる
+  #   - amber のパラメーター (SecureString) の復号だけは除く。aws_ssm_parameter の refresh が値を復号するため、塞ぐと plan が失敗する
+  #   - Parameter Store は、暗号化のコンテキストの PARAMETER_ARN にパラメーターの ARN を入れて KMS を呼ぶ
+  #   - キーが無いリクエスト (Parameter Store を通らない復号) では、StringNotLike は真になり、拒否される
   # DOC: https://docs.aws.amazon.com/systems-manager/latest/userguide/secure-string-parameter-kms-encryption.html
+  # DOC: https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_condition_operators.html
   statement {
-    sid       = "DenyDecrypt"
+    sid       = "DenyDecryptOutsideAmberParameters"
     effect    = "Deny"
     actions   = ["kms:Decrypt"]
     resources = ["*"]
+
+    condition {
+      test     = "StringNotLike"
+      variable = "kms:EncryptionContext:PARAMETER_ARN"
+      values   = ["arn:aws:ssm:${local.region}:${local.account_id}:parameter/${local.name_prefix}/*"]
+    }
   }
 }
