@@ -65,7 +65,6 @@ PR の `Files changed` の行に付けるレビューのコメント (`pull_requ
 ### 頼み方の例
 
 - 質問 (Issue か PR の会話): `@claude docs/claude/mention.ja.md の「守り」の表で、起動の条件は何か教えて`
-- PR のレビュー (PR の会話): `@claude この PR を、変えたファイルの規約への沿い方を中心にレビューして`
 - PR の修正の依頼 (修正を受ける PR の会話): `@claude docs/infra/runtime.ja.md の表の抜けを足して。英語の版も同じ内容にそろえて`
 
 - 修正の依頼は、何を、どのファイルで直すかを書くと、曖昧と判断されにくくなります

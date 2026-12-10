@@ -65,7 +65,6 @@ On pull requests from forks, the action ends without doing anything (the default
 ### Examples of requests
 
 - Question (in the conversation of an issue or a PR): `@claude in the "Safeguards" table of docs/claude/mention.md, what is the trigger condition?`
-- Review of a PR (in the conversation of a PR): `@claude review this PR, focusing on how the changed files follow the conventions`
 - Fix request for a PR (in the conversation of a PR that takes fixes): `@claude add the missing rows to the table in docs/infra/runtime.md, and keep the Japanese version in line`
 
 - For a fix request, say what to fix and in which file. The request is then less likely to be judged vague
