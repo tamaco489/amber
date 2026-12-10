@@ -48,7 +48,7 @@ People review the pull request, mark it ready and merge it.
 
 - Claude does not run lint or tests. The pull request's CI does
 - Completion conditions that can only be checked in a local container or on `prd` are listed unchecked as unverified under `## 動作確認`. A person checks them
-- When Claude stops, it does not comment on the issue. Read the reason in the Actions run log (the final response)
+- When Claude stops, the `report-failure` job comments the reason on the issue and sets its status back to Todo (see "When it stops" below)
 
 ### References (usage)
 
@@ -72,7 +72,7 @@ The repository is public, so the workflow assumes prompt injection through text 
 | gh-flow hooks              | The gh-flow plugin, pinned by SHA, checks branch names, commit messages, and pull request titles and bodies                                                                       |
 | Subprocess environment     | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: 1` removes Anthropic and other secrets from the commands Claude runs. A step before the action installs bubblewrap and socat for the isolation |
 | Checkout                   | `persist-credentials: false`. No credentials are left in `.git/config`                                                                                                            |
-| Workflow token permissions | Only `contents: read` and `id-token: write`                                                                                                                                       |
+| Workflow token permissions | Only what each job needs (see "Workflow token permissions" below)                                                                                                                 |
 | Turns and time             | `--max-turns 60` and `timeout-minutes: 30`                                                                                                                                        |
 | Model                      | `claude-sonnet-5-5`                                                                                                                                                               |
 | Ruleset for `main`         | Requires pull requests and blocks force pushes and deletion. Even if a push slips past the allow list, `main` does not change ([Ruleset for main](../github/main-ruleset.md))     |
@@ -81,11 +81,27 @@ The repository is public, so the workflow assumes prompt injection through text 
 - The action defaults to auto mode, where calls not in the allow list still run if a safety review passes them. `--permission-mode default` in `claude_args` comes after the mode the action adds, so it wins
 - The hook in `.claude/settings.json` (`block-aws-changes.py`) also works inside Actions
 
+### Where the rules live
+
+| Where                                    | What                                                                                                |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `.github/claude/implement/settings.json` | Allow and deny rules other than the three below (`permissions.allow` and `permissions.deny`)        |
+| `--allowedTools` in `claude_args`        | `Edit` allow rules and the rule to read the gh-flow rules                                           |
+| `--disallowedTools` in `claude_args`     | `Edit` deny rules and the denials for git add, commit and push (including `git -c*` and `--output`) |
+
+- `settings.json` is passed to the action's `settings` input. The action writes its content to the runner's `~/.claude/settings.json` (user settings)
+- Allow rules in user settings take effect without workspace trust, unlike allow rules in the repository's `.claude/settings.json`
+- `Edit` rules stay in `claude_args` because a leading `/` is a path from where the rule is defined. In user settings it would be a path from `~/.claude/`
+- The git denials stay in `claude_args` because a deny rule in a settings file does not cover the action's git wrapper scripts
+- The rule to read the gh-flow rules stays in `claude_args` because it fills in the runner's temporary directory with an expression
+- JSON cannot hold comments, so the reasons for the rules are in the workflow's comments and in this document
+
 ### What is allowed
 
-`--allowedTools` lists only the following.
+Only the following is allowed.
 
 - Edits: `Edit(/backend/**)`, `Edit(/docs/**)`, `Edit(/infra/**)`
+- Reading the gh-flow rules: `Read(/<runner temporary directory>/claude-plugins/plugins/gh-flow/**)`
 - Reading issues and pull requests
   - `gh issue view`
   - `gh pr list`
@@ -97,7 +113,8 @@ The repository is public, so the workflow assumes prompt injection through text 
   - `git ls-remote --heads origin`
 - Branches
   - `git fetch origin main` (exact match)
-  - `git switch -c`
+  - `git switch --no-track -c`
+  - `git switch <type>/issue-*` (to switch back to the branch it created)
 - Commits
   - `git add`
   - `git commit`
@@ -106,11 +123,14 @@ The repository is public, so the workflow assumes prompt injection through text 
 
 - `Edit` rules apply to every tool that edits files, including `Write`. Rules in the form `Write(...)` do not match paths, so they are not written
 - A leading `/` is a path from the working directory (the repository root). A path from the filesystem root is written with `//`
+- The gh-flow rules are outside the working directory, so reading them needs permission in default mode. `--add-dir` adds a working directory, which is broader than reading, so a `Read` rule allows only reading
+- `git switch -c` writes upstream settings to `.git/config`, so `--no-track` is added. A lock on the config file once left the branch created but not checked out
+- `git switch <type>/issue-*` only switches local branches. The push rules below and the ruleset for `main` protect pushes
 - Read-only commands such as `ls` and `cat` run without a rule in Claude Code
 
 ### What is denied
 
-`--disallowedTools` lists the following.
+The following is denied.
 
 - Tools
   - `AskUserQuestion`
@@ -161,7 +181,8 @@ Reasons and caveats
 
 ### Prompt
 
-The workflow's `prompt` is `/implement-issue <number>`, which only calls the skill. `--append-system-prompt` tells Claude the following.
+The workflow's `prompt` is `/implement-issue <number> <gh-flow directory>`, which only calls the skill. The second argument is where to read the gh-flow rules.
+`.github/claude/implement/system-prompt.md`, passed with `--append-system-prompt-file`, tells Claude the following.
 
 - The owner setting In progress counts as approval to commit, push and open a draft pull request. The rule in `CLAUDE.md` to get approval before committing and pushing does not apply to this run only
 - Rules that assume a local conversation (watching CI, cleaning up working copies, updating Notion, how to run verifications, `k6-author`, the gh-flow skills) do not apply. It must not stop with a question
@@ -170,6 +191,10 @@ The workflow's `prompt` is `/implement-issue <number>`, which only calls the ski
 - It may change only `backend/`, `docs/` and `infra/`. It must not merge, mark ready, or act on issues
 - Not to run lint or tests, not to use AWS or Terraform commands, and not to write tokens, values of environment variables or personal information
 - Not to work around a denied command by writing it another way
+- To run one command per Bash call, without `;`, `&&`, `||`, pipes or `cd` (a chained command does not match the per-command rules and is denied)
+- To use the Read, Grep and Glob tools, not `cat` or `grep`, to read and search files
+- Not to run git commands in parallel
+- To return the result as structured output in the form of the skill's "結果の返し方" section
 
 ### Skill steps
 
@@ -181,7 +206,7 @@ The skill `implement-issue` goes in this order.
 4. Do not run lint or tests
 5. Commit in the gh-flow form and push only the working branch
 6. Open the draft pull request
-7. Write the working branch, the pull request URL and the unverified completion conditions in the final response
+7. Return success or failure, the reason for a failure, the working branch and the pull request URL as structured output. Write the unverified completion conditions in the final response
 
 ### The gh-flow plugin
 
@@ -200,6 +225,56 @@ The skill `implement-issue` goes in this order.
 - DOC: <https://github.com/anthropics/claude-code-action/blob/d305b0f28abc435c6c13fb5a49abec683fbfc74f/action.yml>
 - DOC: <https://github.com/anthropics/claude-code-action/blob/d305b0f28abc435c6c13fb5a49abec683fbfc74f/base-action/src/install-plugins.ts>
 
+## When it stops
+
+With `--json-schema`, Claude returns the following structured output.
+
+| Field    | On success                  | On failure                                  |
+| -------- | --------------------------- | ------------------------------------------- |
+| `status` | `success`                   | `failure`                                   |
+| `reason` | Empty                       | Why it failed (posted on the issue as is)   |
+| `branch` | The pushed working branch   | The working branch if decided, empty if not |
+| `pr_url` | The URL of the pull request | Empty                                       |
+
+The `report-failure` job runs in these cases.
+
+- The `implement` job failed, was cancelled or timed out
+- The job succeeded but `status` is not `success` (Claude returned a failure, or no structured output came back)
+
+What it does
+
+1. Comment the reason and the URL of the run log on the issue. If the reason is empty, a fixed sentence says that the job stopped midway
+2. Set the status back to Todo (`status=Todo` to `PATCH /repos/{owner}/{repo}/issues/{number}`)
+
+- Fix the issue and set it to In progress again to run it again
+- Even on a failure, if an open pull request whose branch contains `/issue-<number>/` exists, it only comments with the pull request URL and does not set Todo. This keeps a run that stopped after opening the pull request from moving the issue back to Todo
+- The reason Claude wrote is passed through an environment variable, not embedded into `run:` with an expression
+- A status change made with the workflow token does not start new workflow runs
+
+### An existing pull request
+
+The `implement` job first looks for an open pull request whose branch contains `/issue-<number>/`.
+If there is one, it ends as a success without running Claude.
+This keeps a duplicate delivery from failing on the pull request the earlier run opened and moving the issue back to Todo.
+
+### Workflow token permissions
+
+| Job              | Permission            | Used for                                                      |
+| ---------------- | --------------------- | ------------------------------------------------------------- |
+| `implement`      | `contents: read`      | Checkout                                                      |
+| `implement`      | `id-token: write`     | Exchanging an OIDC token for the token of Claude's GitHub App |
+| `implement`      | `pull-requests: read` | Looking for an existing pull request                          |
+| `report-failure` | `issues: write`       | Commenting on the issue and changing its status               |
+| `report-failure` | `pull-requests: read` | Looking for an open pull request                              |
+
+- Pushes and the pull request use the App's token, not the workflow token
+
+### References (when it stops)
+
+- DOC: <https://docs.github.com/en/rest/issues/issues#update-an-issue>
+- DOC: <https://docs.github.com/en/actions/concepts/security/github_token>
+- DOC: <https://github.com/anthropics/claude-code-action/blob/d305b0f28abc435c6c13fb5a49abec683fbfc74f/action.yml>
+
 ## Ignoring one actionlint finding
 
 `status_changed` is an activity type of the issue status feature, and actionlint 1.7.12 does not know it.
@@ -210,7 +285,7 @@ Remove that setting once actionlint supports it.
 
 - The action prints only the number of denied tool calls. The full output (`show_full_output`) is not used, because it puts tool results into the public logs as well
 - Instead, the step after the action, `Show permission denials and the final response`, prints only these two things from the execution record (`execution_file`)
-  - The denied calls (`denied: <tool name> <input>`)
+  - The denied calls (`denied: <tool name> <command or path>`). The content of a `Write` and the like is not printed
   - Claude's final response
 
 ## Prerequisites
@@ -241,5 +316,10 @@ To be checked with the first run after merging.
 - Whether allow rules such as `Edit(/backend/**)` let `Write` create new files
 - Whether the denial `Edit(/*.*)` matches only root files and nothing inside `backend/` and the others
 - Whether `git push` and `gh pr create` reach GitHub from inside the Bash isolation (bubblewrap)
-- Whether the form `git commit -m "$(cat <<'EOF' ... EOF)"` passes in default mode without being denied
+- Whether a commit message with line breaks, passed as one quoted string to `git commit -m`, is allowed in default mode
 - Whether `issue.author_association` in the payload holds the issue author's value (if not, the job is skipped)
+- Whether the allow rules passed through the action's `settings` input (user settings) take effect in an Actions run
+- Whether `--append-system-prompt-file` reads a path relative to the working directory
+- Whether the rule `Read(//<runner temporary directory>/...)` lets Claude read the gh-flow rules
+- Whether `--json-schema` returns structured output that `report-failure` can read
+- Whether the workflow token (`issues: write`) can set the status back to Todo

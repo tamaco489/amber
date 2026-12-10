@@ -48,7 +48,7 @@ PR のレビュー、draft の解除、マージは人が行います。
 
 - lint とテストは Claude が流さず、PR の CI に任せます
 - 手元のコンテナや `prd` でしか確かめられない完了条件は、`## 動作確認` にチェックの無い `未確認` として並びます。確かめるのは人です
-- 止まったときは、Issue にはコメントしません。理由は Actions の実行のログ (最後の応答) で見ます
+- 止まったときは、`report-failure` のジョブが Issue に理由をコメントし、ステータスを Todo に戻します (下の「止まったとき」)
 
 ### 参考 (使い方)
 
@@ -72,7 +72,7 @@ PR のレビュー、draft の解除、マージは人が行います。
 | gh-flow のフック             | gh-flow のプラグインを SHA で固定して入れ、ブランチ名、コミットメッセージ、PR の題名と本文を検査させる                                                               |
 | サブプロセスの環境           | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: 1` で、Claude が動かすコマンドの環境から Anthropic などの秘密を消す。隔離に要る bubblewrap と socat は、action の前の手順で入れる |
 | checkout                     | `persist-credentials: false`。認証の情報を `.git/config` に残さない                                                                                                  |
-| ワークフローのトークンの権限 | `contents: read` と `id-token: write` だけ                                                                                                                           |
+| ワークフローのトークンの権限 | ジョブごとに要るものだけ (下の「ワークフローのトークンの権限」)                                                                                                      |
 | 回数と時間                   | `--max-turns 60` と `timeout-minutes: 30`                                                                                                                            |
 | モデル                       | `claude-sonnet-5-5`                                                                                                                                                  |
 | `main` のルールセット        | PR を必須にし、force push と削除を止める。push の許可をすり抜けても、`main` は変わらない ([main のルールセット](../github/main-ruleset.ja.md))                       |
@@ -81,11 +81,27 @@ PR のレビュー、draft の解除、マージは人が行います。
 - action の既定は auto モードで、許可にない呼び出しも安全性の確認を通れば動きます。`claude_args` の `--permission-mode default` は、action が足す指定より後ろにあるため、こちらが勝ちます
 - `.claude/settings.json` のフック (`block-aws-changes.py`) も、Actions の中で効きます
 
+### 規則の置き場所
+
+| 置き場所                                 | 置くもの                                                                          |
+| ---------------------------------------- | --------------------------------------------------------------------------------- |
+| `.github/claude/implement/settings.json` | 下の 3 つ以外の許可と禁止 (`permissions.allow` と `permissions.deny`)             |
+| `claude_args` の `--allowedTools`        | `Edit` の許可と、gh-flow の規約の読み取りの許可                                   |
+| `claude_args` の `--disallowedTools`     | `Edit` の禁止と、git の add・commit・push の禁止 (`git -c*` と `--output` を含む) |
+
+- `settings.json` は action の `settings` に渡します。action は、その中身を runner の `~/.claude/settings.json` (ユーザーの設定) に書きます
+- ユーザーの設定の allow は、リポジトリの `.claude/settings.json` の allow と違い、フォルダーの信頼を待たずに効きます
+- `Edit` の規則を `claude_args` に残すのは、先頭の `/` が規則を置いた場所からのパスになるためです。ユーザーの設定に置くと `~/.claude/` からのパスになります
+- git の禁止を `claude_args` に残すのは、設定のファイルの禁止が、action の git のラッパーに効かないためです
+- gh-flow の規約の読み取りは、runner の一時ディレクトリのパスを式で埋めるため、`claude_args` に置きます
+- JSON にはコメントを書けないので、規則の理由はワークフローのコメントとこの文書に書きます
+
 ### 許可するもの
 
-`--allowedTools` に、次だけを書きます。
+次だけを許可します。
 
 - 編集: `Edit(/backend/**)`、`Edit(/docs/**)`、`Edit(/infra/**)`
+- gh-flow の規約の読み取り: `Read(/<runner の一時ディレクトリ>/claude-plugins/plugins/gh-flow/**)`
 - Issue と PR の読み取り
   - `gh issue view`
   - `gh pr list`
@@ -97,7 +113,8 @@ PR のレビュー、draft の解除、マージは人が行います。
   - `git ls-remote --heads origin`
 - ブランチ
   - `git fetch origin main` (完全一致)
-  - `git switch -c`
+  - `git switch --no-track -c`
+  - `git switch <種別>/issue-*` (作ったブランチへ切り替え直すため)
 - コミット
   - `git add`
   - `git commit`
@@ -106,11 +123,14 @@ PR のレビュー、draft の解除、マージは人が行います。
 
 - `Edit` の規則は、`Write` など、ファイルを編集するツールすべてに効きます。`Write(...)` の形の規則はパスに当たらないため、書きません
 - 先頭の `/` は、作業のディレクトリ (リポジトリの直下) からのパスです。ファイルシステムの根からのパスは `//` で書きます
+- gh-flow の規約は作業のディレクトリの外にあるため、default モードでは読むのに許可が要ります。`--add-dir` は作業のディレクトリを足すもので読み取りより広いため、`Read` の規則で読み取りだけを許可します
+- `git switch -c` は上流の設定を `.git/config` に書くため、`--no-track` を付けます。設定のファイルのロックがぶつかって、ブランチは作られたのに切り替わらないことがあったためです
+- `git switch <種別>/issue-*` は手元のブランチの切り替えだけで、push は下の規則と `main` のルールセットが守ります
 - `ls` や `cat` などの読み取りだけのコマンドは、Claude Code が規則なしで通します
 
 ### 禁止するもの
 
-`--disallowedTools` に、次を書きます。
+次を禁止します。
 
 - 道具
   - `AskUserQuestion`
@@ -161,7 +181,8 @@ PR のレビュー、draft の解除、マージは人が行います。
 
 ### プロンプト
 
-ワークフローの `prompt` は `/implement-issue <番号>` で、スキルを呼ぶだけです。`--append-system-prompt` で、次を伝えます。
+ワークフローの `prompt` は `/implement-issue <番号> <gh-flow のディレクトリ>` で、スキルを呼ぶだけです。2 つ目の引数は、gh-flow の規約を読む場所です。
+`.github/claude/implement/system-prompt.md` を `--append-system-prompt-file` で渡し、次を伝えます。
 
 - 持ち主が In progress にしたことを、コミット、push、draft の PR の作成への承認とみなすこと。`CLAUDE.md` の「コミットと push は承認を得てから」は、この実行に限り適用しないこと
 - 手元での対話を前提にした決まり (CI の監視、作業用のコピーの片付け、Notion の更新、検証の進め方、`k6-author`、gh-flow のスキル) を適用しないこと。質問で止めないこと
@@ -170,6 +191,10 @@ PR のレビュー、draft の解除、マージは人が行います。
 - 変えてよいのは `backend/`、`docs/`、`infra/` だけ。マージ、draft の解除、Issue の操作をしないこと
 - lint とテストを流さないこと。AWS と Terraform のコマンドを使わないこと。トークン、環境変数の値、個人の情報を書かないこと
 - 拒否されたコマンドを、別の書き方で回避しないこと
+- Bash は 1 回に 1 つのコマンドだけを動かすこと。`;`、`&&`、`||`、パイプ、`cd` を使わないこと (つないだものは、コマンドごとの許可に当たらず拒否される)
+- ファイルを読む・探すときは、`cat` や `grep` ではなく、Read、Grep、Glob の道具を使うこと
+- git のコマンドを並べて同時に動かさないこと
+- 結果を、スキルの「結果の返し方」の形の structured output で返すこと
 
 ### スキルの手順
 
@@ -181,7 +206,7 @@ PR のレビュー、draft の解除、マージは人が行います。
 4. lint とテストは流さない
 5. gh-flow の規約の形でコミットし、作業ブランチだけを push する
 6. draft の PR を作る
-7. 作業ブランチ、PR の URL、未確認の完了条件を、最後の応答に書く
+7. 成否、失敗の理由、作業ブランチ、PR の URL を structured output で返す。未確認の完了条件は最後の応答に書く
 
 ### gh-flow のプラグイン
 
@@ -200,6 +225,56 @@ PR のレビュー、draft の解除、マージは人が行います。
 - DOC: <https://github.com/anthropics/claude-code-action/blob/d305b0f28abc435c6c13fb5a49abec683fbfc74f/action.yml>
 - DOC: <https://github.com/anthropics/claude-code-action/blob/d305b0f28abc435c6c13fb5a49abec683fbfc74f/base-action/src/install-plugins.ts>
 
+## 止まったとき
+
+Claude は `--json-schema` で、次の structured output を返します。
+
+| 項目     | 成功のとき            | 失敗のとき                             |
+| -------- | --------------------- | -------------------------------------- |
+| `status` | `success`             | `failure`                              |
+| `reason` | 空                    | 失敗の理由 (Issue にそのまま載る)      |
+| `branch` | push した作業ブランチ | 決まっていれば作業ブランチ、無ければ空 |
+| `pr_url` | 作った PR の URL      | 空                                     |
+
+`report-failure` のジョブは、次のときに動きます。
+
+- `implement` のジョブが失敗した、取り消された、時間切れになった
+- ジョブは成功したが、`status` が `success` でない (Claude が失敗を返した、structured output が無い)
+
+すること
+
+1. Issue に、理由と実行のログの URL をコメントする。理由が空なら、ジョブが途中で止まったという決まった文にする
+2. ステータスを Todo に戻す (`PATCH /repos/{owner}/{repo}/issues/{number}` に `status=Todo`)
+
+- Issue を直してから In progress に戻すと、もう一度動きます
+- 失敗を返しても、`/issue-<番号>/` を含む開いた PR があれば、Todo に戻さず、PR の URL を添えてコメントだけを書きます。PR を作ったあとに止まった実行で、Issue を Todo に戻さないためです
+- Claude が書いた理由は、式で `run:` に埋めず、環境変数で渡します
+- ワークフローのトークンでのステータスの変更は、新しいワークフローを起動しません
+
+### 既にある PR
+
+`implement` のジョブは、最初に `/issue-<番号>/` を含む開いた PR を探します。
+あれば、Claude を動かさずに成功として終えます。
+配信が重複して届いたとき、先の実行が作った PR を理由に失敗し、Todo に戻してしまわないためです。
+
+### ワークフローのトークンの権限
+
+| ジョブ           | 権限                  | 使うところ                                                           |
+| ---------------- | --------------------- | -------------------------------------------------------------------- |
+| `implement`      | `contents: read`      | checkout                                                             |
+| `implement`      | `id-token: write`     | Claude の GitHub App のトークンを、OIDC のトークンと引き換えにもらう |
+| `implement`      | `pull-requests: read` | 既にある PR を探す                                                   |
+| `report-failure` | `issues: write`       | Issue へのコメントと、ステータスの変更                               |
+| `report-failure` | `pull-requests: read` | 開いた PR を探す                                                     |
+
+- push と PR の作成は、ワークフローのトークンではなく、App のトークンで行います
+
+### 参考 (止まったとき)
+
+- DOC: <https://docs.github.com/en/rest/issues/issues#update-an-issue>
+- DOC: <https://docs.github.com/en/actions/concepts/security/github_token>
+- DOC: <https://github.com/anthropics/claude-code-action/blob/d305b0f28abc435c6c13fb5a49abec683fbfc74f/action.yml>
+
 ## actionlint の指摘を 1 件だけ無視する
 
 `status_changed` は Issue のステータスの機能の activity type で、actionlint 1.7.12 は知りません。
@@ -210,7 +285,7 @@ actionlint が対応したら、この設定を消します。
 
 - action は、拒否されたツールの呼び出しの件数しか出しません。全部の出力 (`show_full_output`) は、ツールの結果まで公開のログに出るので使いません
 - 代わりに、action のあとの手順 `Show permission denials and the final response` が、実行の記録 (`execution_file`) から次の 2 つだけを出します
-  - 拒否された呼び出し (`denied: <ツール名> <入力>`)
+  - 拒否された呼び出し (`denied: <ツール名> <コマンドかパス>`)。`Write` の中身などは出しません
   - Claude の最後の応答
 
 ## 前提の設定
@@ -241,5 +316,10 @@ actionlint が対応したら、この設定を消します。
 - `Edit(/backend/**)` などの許可で、`Write` による新しいファイルの作成が通るか
 - `Edit(/*.*)` の禁止が、直下のファイルだけに当たり、`backend/` などの中に当たらないか
 - Bash の隔離 (bubblewrap) の中から、`git push` と `gh pr create` が GitHub に届くか
-- `git commit -m "$(cat <<'EOF' ... EOF)"` の形が、default モードで拒否されずに通るか
+- 改行を含むコミットメッセージを、1 つの文字列で `git commit -m` に渡す形が、default モードで許可されるか
 - ペイロードの `issue.author_association` に、Issue の作者の値が入るか (入らなければ、ジョブは skipped になる)
+- action の `settings` で渡した許可 (ユーザーの設定の allow) が、Actions の実行で効くか
+- `--append-system-prompt-file` に渡した、作業のディレクトリからのパスが読まれるか
+- `Read(//<runner の一時ディレクトリ>/...)` の許可で、gh-flow の規約を読めるか
+- `--json-schema` の structured output が返り、`report-failure` が読めるか
+- ワークフローのトークン (`issues: write`) で、ステータスを Todo に戻せるか

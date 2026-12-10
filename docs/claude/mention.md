@@ -58,9 +58,22 @@ The repository is public, so the workflow assumes prompt injection through text 
 - The action defaults to auto mode, where calls not in the allow list still run if a safety review passes them. `--permission-mode default` in `claude_args` comes after the mode the action adds, so it wins
 - On pull requests, the action restores `.claude/`, `CLAUDE.md` and similar files from the base branch (`main`) before running Claude. Changing those settings on the pull request side does not widen what is allowed
 
+### Where the rules live
+
+| Where                                  | What                                                                                           |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `.github/claude/mention/settings.json` | Allow and deny rules except the git write denials (`permissions.allow` and `permissions.deny`) |
+| `--disallowedTools` in `claude_args`   | The git write denials (including `git -c*` and `--output`)                                     |
+
+- `settings.json` is passed to the action's `settings` input. The action writes its content to the runner's `~/.claude/settings.json` (user settings)
+- Allow rules in user settings take effect without workspace trust, unlike allow rules in the repository's `.claude/settings.json`
+- The git write denials stay in `claude_args` because the action looks only at deny rules in `claude_args` when it adds denials for its wrapper scripts
+- On pull requests by authors without write access, the action restores the files named by `settings` and `--append-system-prompt-file` from the base branch before using them
+- JSON cannot hold comments, so the reasons for the rules are in the workflow's comments and in this document
+
 ### What is allowed
 
-`--allowedTools` lists only the following (each as a prefix match with `:*`).
+Only the following is allowed (each as a prefix match with `:*`).
 
 - Reading issues and pull requests
   - `gh issue view`
@@ -82,7 +95,7 @@ The repository is public, so the workflow assumes prompt injection through text 
 
 ### What is denied
 
-`--disallowedTools` lists the following.
+The following is denied.
 
 - Tools
   - `AskUserQuestion`
@@ -114,7 +127,7 @@ Reasons and caveats
 
 ### Prompt
 
-`--append-system-prompt` tells Claude the following.
+`.github/claude/mention/system-prompt.md`, passed with `--append-system-prompt-file`, tells Claude the following.
 
 - It runs inside GitHub Actions and answers using reads only. It does not create, edit or delete files, commit, push, or act on pull requests and issues
 - The rule in `CLAUDE.md` to get approval before committing and pushing holds as is, because nothing is committed or pushed. Nobody is there to approve, so instead of stopping with a question, it writes what is missing in the answer
@@ -147,7 +160,7 @@ Reasons and caveats
 
 - The action prints only the number of denied tool calls. The full output (`show_full_output`) is not used, because it puts tool results into the public logs as well
 - Instead, the step after the action, `Show permission denials and the final response`, prints only these two things from the execution record (`execution_file`)
-  - The denied calls (`denied: <tool name> <input>`)
+  - The denied calls (`denied: <tool name> <command or path>`). The content of a `Write` and the like is not printed
   - Claude's final response
 
 ## Prerequisites
@@ -176,3 +189,5 @@ To be checked with the first run after merging.
 - Whether the action can fetch the pull request branch without credentials. If it fails, bring back the step that puts a read token in the remote URL
 - Whether a question gets an answer as Claude's comment
 - Whether the denied forms (such as `--comments`) are refused when Claude tries them
+- Whether the allow rules passed through the action's `settings` input (user settings) take effect in an Actions run
+- Whether `--append-system-prompt-file` reads a path relative to the working directory
