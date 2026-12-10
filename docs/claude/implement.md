@@ -50,6 +50,12 @@ People review the pull request, mark it ready and merge it.
 - Completion conditions that can only be checked in a local container or on `prd` are listed unchecked as unverified under `## 動作確認`. A person checks them
 - When Claude stops, the `report-failure` job comments the reason on the issue and sets its status back to Todo (see "When it stops" below)
 
+### Checking that it worked
+
+- On the Actions tab, a `claude-implement` run for the issue is in progress or finished (a skipped job means the trigger conditions were not met)
+- A draft pull request against `main` exists, with the working branch named `<type>/issue-<number>/<name>`
+- The pull request body has `Closes #<number>`, so merging it closes the issue
+
 ### References (usage)
 
 - DOC: <https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issues>
