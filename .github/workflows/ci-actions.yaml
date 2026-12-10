@@ -5,12 +5,14 @@ on:
     paths:
       - ".github/workflows/**"
       - ".github/actionlint.yaml"
+      - ".github/claude/**"
   push:
     branches:
       - main
     paths:
       - ".github/workflows/**"
       - ".github/actionlint.yaml"
+      - ".github/claude/**"
 
 permissions:
   contents: read
