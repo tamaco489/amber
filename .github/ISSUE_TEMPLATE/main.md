@@ -1,6 +1,6 @@
 ---
 name: メイン Issue (リリース単位)
-about: 複数の PR にまたがるまとまり。リリースブランチ 1 本に対応する
+about: 複数の PR にまたがるまとまり。サブ Issue の進み具合をまとめる親
 title: "[main] [milestone-N] "
 labels: ""
 assignees: ""
@@ -12,7 +12,9 @@ assignees: ""
 
 ## リリースブランチ
 
-`release/main-issue-<この Issue の番号>/<名前>`
+作らない。サブ Issue ごとに `main` からブランチを切り、`main` へ直接マージする (`.claude/gh-flow.json` の `release_branch: false`)。
+
+<!-- gh-flow の hook がこの見出しを検査するため、節は残す -->
 
 ## 完了条件
 
@@ -22,8 +24,7 @@ assignees: ""
 
 ## 進め方
 
-サブ Issue を 1 件ずつ実装し、PR の base はこのリリースブランチにする。
-すべてのサブ Issue が閉じたらリリースブランチを `main` へマージし、この Issue を閉じる。
+サブ Issue ごとに `main` からブランチを切り、`main` へマージする。すべてのサブ Issue が閉じたら、この Issue を手で閉じる。
 
 ### 依存と並列可能な範囲
 
