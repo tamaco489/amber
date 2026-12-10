@@ -54,6 +54,19 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB を付けると、Claude の Bash は bubblewrap と socat で隔離して動く
+      #   - 無いと隔離の初期化に失敗し、Bash が 1 つも動かない
+      #   - action の中の入れる手順は allowed_non_write_users を指定したときにしか動かないため、ここで入れる
+      #   - Ubuntu 24.04 からは AppArmor が特権の無い user namespace を制限するため、それを外す
+      # DOC: https://github.com/anthropics/claude-code-action/blob/d305b0f28abc435c6c13fb5a49abec683fbfc74f/action.yml
+      - name: Install subprocess isolation dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bubblewrap socat
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
       # 許可を厳密な一覧として効かせるため、default モードにする
       #   - action の既定の auto モードでは、許可にない呼び出しも安全性の確認を通れば動く。claude_args の --permission-mode は後ろが勝つ
       #   - default モードでは、許可にない呼び出しは承認する人がいないので拒否される
