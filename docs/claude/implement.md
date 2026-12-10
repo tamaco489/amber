@@ -102,6 +102,7 @@ Only the following is allowed.
 
 - Edits: `Edit(/backend/**)`, `Edit(/docs/**)`, `Edit(/infra/**)`
 - Reading the gh-flow rules: `Read(/<runner temporary directory>/claude-plugins/plugins/gh-flow/**)`
+- Writing the PR body file: `Edit(/<runner temporary directory>/claude-pr/body.md)` (this one file only)
 - Reading issues and pull requests
   - `gh issue view`
   - `gh pr list`
@@ -127,6 +128,7 @@ Only the following is allowed.
 - `git switch -c` writes upstream settings to `.git/config`, so `--no-track` is added. A lock on the config file once left the branch created but not checked out
 - `git switch <type>/issue-*` only switches local branches. The push rules below and the ruleset for `main` protect pushes
 - Read-only commands such as `ls` and `cat` run without a rule in Claude Code
+- The PR body is written to a temporary file with Write and passed with `gh pr create --body-file`. Passing it as `--body "..."` is denied by a Claude Code safety check, because a `#` (a heading) follows a newline inside the quoted argument. With `--body-file`, the gh-flow hook does not check the body, so the skill's procedure keeps the heading structure
 
 ### What is denied
 
@@ -308,18 +310,12 @@ In addition to the settings in [Questions and reviews with `@claude`](./mention.
 
 ## Not yet confirmed
 
-To be checked with the first run after merging.
+To be checked with the next run. Calling the skill, the allow rules from `settings`, a multi-line `git commit -m`, `git push` from inside the isolation, structured output, and the `report-failure` comment and move back to Todo worked in the trial runs.
 
+- Whether `gh pr create --body-file` creates the PR from inside the isolation
 - Whether the gh-flow plugin installs on the runner and its hooks are called inside Actions. If not, write the rules into the skill
-- Whether a skill with `disable-model-invocation: true` can be called through `/implement-issue <number>` in `prompt`
 - Whether the form `Skill(skill:gh-flow:*)` denies the gh-flow skills
 - Whether allow rules such as `Edit(/backend/**)` let `Write` create new files
 - Whether the denial `Edit(/*.*)` matches only root files and nothing inside `backend/` and the others
-- Whether `git push` and `gh pr create` reach GitHub from inside the Bash isolation (bubblewrap)
-- Whether a commit message with line breaks, passed as one quoted string to `git commit -m`, is allowed in default mode
-- Whether `issue.author_association` in the payload holds the issue author's value (if not, the job is skipped)
-- Whether the allow rules passed through the action's `settings` input (user settings) take effect in an Actions run
 - Whether `--append-system-prompt-file` reads a path relative to the working directory
 - Whether the rule `Read(//<runner temporary directory>/...)` lets Claude read the gh-flow rules
-- Whether `--json-schema` returns structured output that `report-failure` can read
-- Whether the workflow token (`issues: write`) can set the status back to Todo
