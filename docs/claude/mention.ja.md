@@ -41,19 +41,19 @@ PR の `Files changed` の行に付けるレビューのコメント (`pull_requ
 
 リポジトリは公開のため、外部の人の文章でのプロンプトインジェクションと、トークンの持ち出しを前提に、次を重ねます。
 
-| 守り                         | 中身                                                                                                   |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------ |
-| 起動の条件                   | `@claude` を含み、コメントした人が `OWNER` のときだけ                                                  |
-| OAuth トークンの置き場所     | environment `claude` の secret `CLAUDE_CODE_OAUTH_TOKEN`。`main` からの実行だけが読める                |
-| Claude に渡すコメント        | `include_comments_by_actor` で、リポジトリの持ち主のコメントとレビューだけに絞る                       |
-| permission mode              | `default`。許可にない呼び出しは、承認する人がいないので拒否される                                      |
-| 許可と禁止                   | 下の「許可するもの」と「禁止するもの」                                                                 |
-| プロンプト                   | 下の「プロンプト」                                                                                     |
-| サブプロセスの環境           | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: 1` で、Claude が動かすコマンドの環境から Anthropic などの秘密を消す |
-| checkout                     | `persist-credentials: false`。認証の情報を `.git/config` に残さない                                    |
-| ワークフローのトークンの権限 | 読み取りと `id-token: write` だけ (下の「ワークフローのトークンの権限」)                               |
-| 回数と時間                   | `--max-turns 30` と `timeout-minutes: 20`                                                              |
-| モデル                       | `claude-sonnet-5-5`                                                                                    |
+| 守り                         | 中身                                                                                                                                                                 |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 起動の条件                   | `@claude` を含み、コメントした人が `OWNER` のときだけ                                                                                                                |
+| OAuth トークンの置き場所     | environment `claude` の secret `CLAUDE_CODE_OAUTH_TOKEN`。`main` からの実行だけが読める                                                                              |
+| Claude に渡すコメント        | `include_comments_by_actor` で、リポジトリの持ち主のコメントとレビューだけに絞る                                                                                     |
+| permission mode              | `default`。許可にない呼び出しは、承認する人がいないので拒否される                                                                                                    |
+| 許可と禁止                   | 下の「許可するもの」と「禁止するもの」                                                                                                                               |
+| プロンプト                   | 下の「プロンプト」                                                                                                                                                   |
+| サブプロセスの環境           | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: 1` で、Claude が動かすコマンドの環境から Anthropic などの秘密を消す。隔離に要る bubblewrap と socat は、action の前の手順で入れる |
+| checkout                     | `persist-credentials: false`。認証の情報を `.git/config` に残さない                                                                                                  |
+| ワークフローのトークンの権限 | 読み取りと `id-token: write` だけ (下の「ワークフローのトークンの権限」)                                                                                             |
+| 回数と時間                   | `--max-turns 30` と `timeout-minutes: 20`                                                                                                                            |
+| モデル                       | `claude-sonnet-5-5`                                                                                                                                                  |
 
 - action の既定は auto モードで、許可にない呼び出しも安全性の確認を通れば動きます。`claude_args` の `--permission-mode default` は、action が足す指定より後ろにあるため、こちらが勝ちます
 - PR では、action が `.claude/` と `CLAUDE.md` などをベースのブランチ (`main`) から戻してから Claude を動かします。PR の側で設定を書き換えても、許可は広がりません
