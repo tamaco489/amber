@@ -58,9 +58,22 @@ PR の `Files changed` の行に付けるレビューのコメント (`pull_requ
 - action の既定は auto モードで、許可にない呼び出しも安全性の確認を通れば動きます。`claude_args` の `--permission-mode default` は、action が足す指定より後ろにあるため、こちらが勝ちます
 - PR では、action が `.claude/` と `CLAUDE.md` などをベースのブランチ (`main`) から戻してから Claude を動かします。PR の側で設定を書き換えても、許可は広がりません
 
+### 規則の置き場所
+
+| 置き場所                               | 置くもの                                                                           |
+| -------------------------------------- | ---------------------------------------------------------------------------------- |
+| `.github/claude/mention/settings.json` | git の書き込みの禁止を除く、許可と禁止 (`permissions.allow` と `permissions.deny`) |
+| `claude_args` の `--disallowedTools`   | git の書き込みの禁止 (`git -c*` と `--output` を含む)                              |
+
+- `settings.json` は action の `settings` に渡します。action は、その中身を runner の `~/.claude/settings.json` (ユーザーの設定) に書きます
+- ユーザーの設定の allow は、リポジトリの `.claude/settings.json` の allow と違い、フォルダーの信頼を待たずに効きます
+- git の書き込みの禁止を `claude_args` に残すのは、action がラッパーの禁止を足すとき、`claude_args` の禁止だけを見るためです
+- 書き込みの権限の無い人の PR では、action が `settings` と `--append-system-prompt-file` で指すファイルを、ベースのブランチの版に戻してから使います
+- JSON にはコメントを書けないので、規則の理由はワークフローのコメントとこの文書に書きます
+
 ### 許可するもの
 
-`--allowedTools` に、次だけを書きます (どれも `:*` を付けた前方一致)。
+次だけを許可します (どれも `:*` を付けた前方一致)。
 
 - Issue と PR の読み取り
   - `gh issue view`
@@ -82,7 +95,7 @@ PR の `Files changed` の行に付けるレビューのコメント (`pull_requ
 
 ### 禁止するもの
 
-`--disallowedTools` に、次を書きます。
+次を禁止します。
 
 - 道具
   - `AskUserQuestion`
@@ -114,7 +127,7 @@ PR の `Files changed` の行に付けるレビューのコメント (`pull_requ
 
 ### プロンプト
 
-`--append-system-prompt` で、次を伝えます。
+`.github/claude/mention/system-prompt.md` を `--append-system-prompt-file` で渡し、次を伝えます。
 
 - GitHub Actions の中で、読み取りだけで答えること。ファイルの作成・編集・削除、コミット、push、PR と Issue の操作をしないこと
 - `CLAUDE.md` の「コミットと push は承認を得てから」は、コミットも push もしないので、そのまま守られること。承認を求める相手はいないので、質問で止めずに、足りない情報を答えに書くこと
@@ -147,7 +160,7 @@ PR の `Files changed` の行に付けるレビューのコメント (`pull_requ
 
 - action は、拒否されたツールの呼び出しの件数しか出しません。全部の出力 (`show_full_output`) は、ツールの結果まで公開のログに出るので使いません
 - 代わりに、action のあとの手順 `Show permission denials and the final response` が、実行の記録 (`execution_file`) から次の 2 つだけを出します
-  - 拒否された呼び出し (`denied: <ツール名> <入力>`)
+  - 拒否された呼び出し (`denied: <ツール名> <コマンドかパス>`)。`Write` の中身などは出しません
   - Claude の最後の応答
 
 ## 前提の設定
@@ -176,3 +189,5 @@ PR の `Files changed` の行に付けるレビューのコメント (`pull_requ
 - 認証なしで、action が PR のブランチを fetch できるか。失敗したら、読み取り用のトークンを remote の URL に入れる手順を戻す
 - 質問に、Claude のコメントで答えが付くか
 - 禁止した書き方 (`--comments` など) を Claude が試したときに、拒否されるか
+- action の `settings` で渡した許可 (ユーザーの設定の allow) が、Actions の実行で効くか
+- `--append-system-prompt-file` に渡した、作業のディレクトリからのパスが読まれるか
