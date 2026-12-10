@@ -1,8 +1,9 @@
 name: claude-mention
 
-# Issue と PR の会話のコメントで @claude とメンションされたら、Claude Code が読み取りだけで答える
-#   - 質問への回答 (PR の目的、実装の意図など) と、PR 全体のレビューを受ける
-#   - Issue でも開いている PR でも、ファイルの編集、コミット、push はしない。答えは Claude のコメントで返す
+# Issue と PR の会話のコメントで @claude とメンションされたら、Claude Code が動く
+#   - 質問への回答 (PR の目的、実装の意図など) と、PR 全体のレビューは、どこでも読み取りだけで行う
+#   - 修正の依頼は、push してよい PR (下の decide の条件) でだけ受け、その PR のブランチにコミットを積む
+#   - Issue と、push してよくない PR では、ファイルの編集、コミット、push はしない。答えは Claude のコメントで返す
 # PR の行に付けるレビューのコメント (pull_request_review_comment) では起動しない
 #   - このイベントの実行は、PR のマージ用の ref (refs/pull/<番号>/merge) で、PR の側のワークフローのファイルを使う
 #   - OAuth トークンを置いた environment (claude) は main だけに限っているため、この ref ではジョブが動かない
@@ -37,18 +38,43 @@ jobs:
       # checkout のため
       contents: read
       # Claude の GitHub App のトークンを、OIDC のトークンと引き換えにもらうため
-      # コメントの投稿は App のトークンで行うため、issues と pull-requests の書き込みはここでは要らない
+      # コメントの投稿、コミット、push は App のトークンで行うため、contents・issues・pull-requests の書き込みはここでは要らない
       id-token: write
       # PR の CI の状態を読む道具 (action の github_ci) が、ワークフローのトークンで使う
       actions: read
+      # 同じ道具と、decide の手順の gh pr view が使う
       pull-requests: read
     # Claude が動かすコマンドの環境から、Anthropic などの秘密を消す (GitHub のトークンは残る)
     # DOC: https://code.claude.com/docs/en/env-vars#what-the-subprocess-environment-scrub-removes
     env:
       CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
     steps:
+      # Claude に push させてよい PR かを決める。次をすべて満たすときだけ push=true にする
+      #   - PR の会話のコメント (Issue のコメントでは、この手順ごと飛ばす)
+      #   - PR が開いている (draft を含む)
+      #   - head のブランチがこのリポジトリにある (フォークではない)
+      #   - head のブランチの名前が <種別>/issue-<番号>/ で始まる。種別は gh-flow の type (feat は feature と綴る)
+      #     - main など、作業ブランチでないブランチの PR には push させない
+      # issue_comment の配信には PR の head のブランチが入らないため、ジョブの if ではなく、この手順で gh から読む
+      # push の先は、action の git-push.sh がこの PR の head のブランチに固定する。この判定は、そのブランチが push してよい名前かを見る
+      # DOC: https://cli.github.com/manual/gh_pr_view
+      - name: Decide whether Claude may push
+        id: decide
+        if: github.event.issue.pull_request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          pr=$(gh pr view "$NUMBER" --repo "$REPO" --json state,isCrossRepository,headRefName)
+          echo "$pr" | jq -c .
+          push=$(echo "$pr" | jq -r '.state == "OPEN" and (.isCrossRepository | not) and (.headRefName | test("^(feature|fix|docs|refactor|chore|add|remove|test|ci)/issue-[0-9]+/"))')
+          echo "push=${push}" >> "$GITHUB_OUTPUT"
+
       # git log と git blame で実装の経緯を追えるよう、履歴をすべて取る
-      # 認証の情報は残さない。リポジトリは公開なので、action が PR のブランチを取るときも認証は要らない
+      # 認証の情報は残さない
+      #   - リポジトリは公開なので、action が PR のブランチを取るときも認証は要らない
+      #   - 残すと checkout の認証のヘッダーが App のトークンより優先され、push が拒否される
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -67,31 +93,36 @@ jobs:
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
 
-      # 許可を厳密な一覧として効かせるため、default モードにする
-      #   - action の既定の auto モードでは、許可にない呼び出しも安全性の確認を通れば動く。claude_args の --permission-mode は後ろが勝つ
-      #   - default モードでは、許可にない呼び出しは承認する人がいないので拒否される
-      # 規則の置き場所
-      #   - 規則の多くは .github/claude/mention/settings.json に置き、action の settings に渡す
+      # Claude を動かす手順は 2 つに分け、decide の結果でどちらか 1 つだけを動かす
+      #   - read: Issue と、push してよくない PR。読み取りだけ
+      #   - fix: push してよい PR。読み取りに加えて、修正、コミット、push
+      # 2 つに共通の決まり
+      #   - 許可を厳密な一覧として効かせるため、default モードにする
+      #     - action の既定の auto モードでは、許可にない呼び出しも安全性の確認を通れば動く。claude_args の --permission-mode は後ろが勝つ
+      #     - default モードでは、許可にない呼び出しは承認する人がいないので拒否される
+      #   - 規則の多くは settings.json に置き、action の settings に渡す
       #     - action は、渡したファイルを runner の ~/.claude/settings.json (ユーザーの設定) に書く
       #     - ユーザーの設定の allow は、リポジトリの .claude/settings.json の allow と違い、フォルダーの信頼を待たずに効く
-      #   - git の add・commit・push・rm の禁止 (git -c と --output を含む) は claude_args に残す
-      #     - action がラッパーの禁止を足すのは、claude_args の禁止を見たときだけで、設定のファイルの禁止は見ないため
-      #   - システムプロンプトは .github/claude/mention/system-prompt.md に置く
-      #   - 書き込みの権限の無い人の PR では、action がこの 2 つのファイルを、ベースのブランチの版に戻してから使う
+      #   - 書き込みの権限の無い人の PR では、action が settings とシステムプロンプトのファイルを、ベースのブランチの版に戻してから使う
       #   - JSON にはコメントを書けないため、規則の理由はここに書く
-      # 書き込みの禁止
-      #   - 素の git commit / git push / git add / git rm を禁止すると、action が自分のラッパー (scripts/git-*.sh) も禁止に足す
       #   - Skill を丸ごと禁止し、スキルの allowed-tools で許可が広がらないようにする
       #   - gh は App のトークン (contents・issues・pull requests の書き込み) で動くため、書き込みの操作を並べて禁止する
-      # 外部の人の文章を読まない
-      #   - action が Claude に渡すコメントは、include_comments_by_actor で持ち主のものに絞る
-      #   - gh でコメントとレビューを読む書き方 (--comments、-c、--json comments / reviews、gh api) を禁止する
+      #   - 外部の人の文章を読まない
+      #     - action が Claude に渡すコメントは、include_comments_by_actor で持ち主のものに絞る
+      #     - gh でコメントとレビューを読む書き方 (--comments、-c、--json comments / reviews、gh api) を禁止する
       # DOC: https://code.claude.com/docs/en/permissions
       # DOC: https://code.claude.com/docs/en/settings
       # DOC: https://code.claude.com/docs/en/cli-reference
       # DOC: https://github.com/anthropics/claude-code-action/blob/d305b0f28abc435c6c13fb5a49abec683fbfc74f/docs/security.md
       # DOC: https://github.com/anthropics/claude-code-action/blob/d305b0f28abc435c6c13fb5a49abec683fbfc74f/base-action/src/setup-claude-code-settings.ts
-      - id: claude
+
+      # read の規則
+      #   - .github/claude/mention/ の settings.json と system-prompt.md を使う
+      #   - git の add・commit・push・rm の禁止 (git -c と --output を含む) は claude_args に置く
+      #     - 素の git commit / git push / git add / git rm を claude_args で禁止すると、action が自分のラッパー (scripts/git-*.sh) も禁止に足す
+      #     - action がラッパーの禁止を足すのは、claude_args の禁止を見たときだけで、設定のファイルの禁止は見ない
+      - id: read
+        if: steps.decide.outputs.push != 'true'
         uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -105,15 +136,53 @@ jobs:
             --disallowedTools "Bash(git push:*),Bash(git commit:*),Bash(git add:*),Bash(git rm:*),Bash(git -c*),Bash(git *--output*)"
             --append-system-prompt-file .github/claude/mention/system-prompt.md
 
+      # fix の規則
+      #   - .github/claude/mention-fix/ の settings.json と system-prompt.md を使う
+      #   - ターン数の上限は、修正とコミットの分だけ read より多い 40 にする
+      # コミットと push
+      #   - action のラッパー (scripts/git-add.sh・git-commit.sh・git-push.sh) で行う。action がラッパーを許可に足す
+      #     - git-push.sh は origin とブランチの 2 つの引数だけを受け、フラグを拒否し、push の先をこの PR の head のブランチに固定する
+      #     - git-commit.sh は -m などの少しのフラグだけを受ける (--no-verify や -F は拒否する)
+      #   - 素の git add・commit・push・rm は、settings.json の禁止で塞ぐ
+      #     - 素の git は push の先を固定できないため、ラッパーだけを使わせる
+      #     - 規則はコマンドの文字列に当たる。ラッパーの呼び出しはパスで始まるので、素の git の禁止には当たらない
+      #     - claude_args に書くと、action がラッパーも禁止に足し、コミットできなくなる
+      #   - claude_args の git add -A などの禁止は、action がラッパーの同じ書き方 (git-add.sh -A など) の禁止に読み替える
+      # 編集
+      #   - 許可は backend/・docs/・infra/ の 3 つだけにする。Edit の規則は Write など編集するツールすべてに効く
+      #   - 先頭の / は、作業のディレクトリ (リポジトリの直下) からのパスを表す
+      #     - ユーザーの設定に置くと ~/.claude/ からのパスになるため、claude_args に置く
+      #   - 範囲の外のうち、Claude 自身の設定 (.claude/)、ワークフロー (.github/)、直下のファイルは、禁止にも重ねて書く
+      # DOC: https://github.com/anthropics/claude-code-action/blob/d305b0f28abc435c6c13fb5a49abec683fbfc74f/src/modes/tag/index.ts
+      # DOC: https://github.com/anthropics/claude-code-action/blob/d305b0f28abc435c6c13fb5a49abec683fbfc74f/scripts/git-push.sh
+      # DOC: https://github.com/anthropics/claude-code-action/blob/d305b0f28abc435c6c13fb5a49abec683fbfc74f/scripts/git-commit.sh
+      - id: fix
+        if: steps.decide.outputs.push == 'true'
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          include_comments_by_actor: ${{ github.repository_owner }}
+          settings: .github/claude/mention-fix/settings.json
+          claude_args: |
+            --model claude-sonnet-5-5
+            --max-turns 40
+            --strict-mcp-config
+            --permission-mode default
+            --allowedTools "Edit(/backend/**),Edit(/docs/**),Edit(/infra/**)"
+            --disallowedTools "Edit(/.claude/**),Edit(/.github/**),Edit(/.git/**),Edit(/loadtest/**),Edit(/*.*),Edit(/justfile)"
+            --disallowedTools "Bash(git -c*),Bash(git *--output*),Bash(git add -A*),Bash(git add --all*),Bash(git add .)"
+            --append-system-prompt-file .github/claude/mention-fix/system-prompt.md
+
       # 拒否されたツールの呼び出しと、Claude の最後の応答だけをログに出す
       #   - action は拒否の件数しか出さない。show_full_output はツールの結果まで公開のログに出すので使わない
       #   - 実行の記録 (execution_file) は SDK のメッセージの配列で、最後の result に拒否の一覧と応答が入る
       #   - 拒否の入力は、コマンドかパスだけを出す。Write の中身などを丸ごとログに出さない
+      #   - read と fix のうち、動いた方の記録を読む
       # DOC: https://github.com/anthropics/claude-code-action/blob/d305b0f28abc435c6c13fb5a49abec683fbfc74f/base-action/src/execution-file.ts
       - name: Show permission denials and the final response
-        if: always() && steps.claude.outputs.execution_file != ''
+        if: always() && (steps.read.outputs.execution_file != '' || steps.fix.outputs.execution_file != '')
         env:
-          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          EXECUTION_FILE: ${{ steps.read.outputs.execution_file || steps.fix.outputs.execution_file }}
         run: |
           jq -r '.[] | select(.type == "result") | .permission_denials[]? | "denied: \(.tool_name) \(.tool_input.command // .tool_input.file_path // .tool_input.pattern // "")"' "$EXECUTION_FILE"
           jq -r '.[] | select(.type == "result") | .result // empty' "$EXECUTION_FILE"

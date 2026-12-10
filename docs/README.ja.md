@@ -55,20 +55,20 @@ actionlint と shellcheck は `ci-actions.yaml` で、k6 は `loadtest/Dockerfil
 
 ## ドキュメント
 
-| ドキュメント                                                | 内容                                                                                                                                                 |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [検証環境の停止と再開](./infra/runtime.ja.md)               | `enable_runtime` による時間課金リソースの作成と削除、常に残るリソース                                                                                |
-| [tfstate のバケットのライフサイクル](./infra/tfstate.ja.md) | tfstate のバケットの古い版を 10 個まで残すライフサイクルと、入れる・確かめる手順                                                                     |
-| [デプロイの Slack への通知](./infra/notification.ja.md)     | デプロイの開始・進行中・完了・失敗を Slack に送る仕組み、起動した人へのメンションと、ボットトークン・対応表を入れる手順                              |
-| [タスク定義の変更の反映](./cd/task-definition.ja.md)        | Terraform で変えたタスク定義を、`cd-backend` でサービスに届ける手順                                                                                  |
-| [通知の Lambda のデプロイ](./cd/notifier.ja.md)             | 通知の Lambda のコードを、`main` への push で `cd-notifier` が置く仕組みと、流し直す手順                                                             |
-| [ワークフローとスクリプトの検査](./ci/workflow-lint.ja.md)  | `ci-actions` が actionlint と shellcheck で検査する内容と、手元での流し方                                                                            |
-| [action とイメージの固定](./ci/pinning.ja.md)               | ワークフローの action とコンテナのイメージを commit の SHA とダイジェストで固定する理由、書き方、Dependabot の PR での更新、固定できないもの         |
-| [infra の plan の承認](./ci/plan-approval.ja.md)            | `ci-infra` の plan を、Claude などが書いたコードのときだけ承認者の要る environment で止める判定、plan のロールの信頼の条件、environment の設定       |
-| [k6 のスクリプトの検査](./ci/loadtest.ja.md)                | `ci-loadtest` が `k6 inspect` と、runner の中のアプリへの短い負荷試験で検査する内容と、手元での流し方                                                |
-| [デプロイ中の負荷試験 (k6)](./loadtest/k6.ja.md)            | デプロイ中に k6 で負荷をかけ、失敗の種類とバージョンごとの件数を数える手順                                                                           |
-| [v\* のタグのルールセット](./github/tag-ruleset.ja.md)      | デプロイの起点の `v*` のタグを、作成・更新・削除できる人を管理者に絞る                                                                               |
-| [main のルールセット](./github/main-ruleset.ja.md)          | `main` への変更を PR だけに絞り、force push と削除を止める                                                                                           |
-| [`@claude` への質問とレビュー](./claude/mention.ja.md)      | Issue と PR の会話の `@claude` に、Claude が読み取りだけで答える `claude-mention` の使い方と、許可・禁止・プロンプトなどの守り                       |
-| [Issue からの実装](./claude/implement.ja.md)                | Issue を In progress にすると、Claude が `backend/`・`docs/`・`infra/` を実装して draft の PR を作る `claude-implement` の使い方と守り               |
-| [わざと失敗する版](./backend/fail-mode.ja.md)               | 版の名前が `-fail-exit` / `-fail-health` / `-fail-500` で終わる版をわざと失敗させ、サーキットブレーカーと 5xx のアラームによるロールバックを確かめる |
+| ドキュメント                                                 | 内容                                                                                                                                                 |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [検証環境の停止と再開](./infra/runtime.ja.md)                | `enable_runtime` による時間課金リソースの作成と削除、常に残るリソース                                                                                |
+| [tfstate のバケットのライフサイクル](./infra/tfstate.ja.md)  | tfstate のバケットの古い版を 10 個まで残すライフサイクルと、入れる・確かめる手順                                                                     |
+| [デプロイの Slack への通知](./infra/notification.ja.md)      | デプロイの開始・進行中・完了・失敗を Slack に送る仕組み、起動した人へのメンションと、ボットトークン・対応表を入れる手順                              |
+| [タスク定義の変更の反映](./cd/task-definition.ja.md)         | Terraform で変えたタスク定義を、`cd-backend` でサービスに届ける手順                                                                                  |
+| [通知の Lambda のデプロイ](./cd/notifier.ja.md)              | 通知の Lambda のコードを、`main` への push で `cd-notifier` が置く仕組みと、流し直す手順                                                             |
+| [ワークフローとスクリプトの検査](./ci/workflow-lint.ja.md)   | `ci-actions` が actionlint と shellcheck で検査する内容と、手元での流し方                                                                            |
+| [action とイメージの固定](./ci/pinning.ja.md)                | ワークフローの action とコンテナのイメージを commit の SHA とダイジェストで固定する理由、書き方、Dependabot の PR での更新、固定できないもの         |
+| [infra の plan の承認](./ci/plan-approval.ja.md)             | `ci-infra` の plan を、Claude などが書いたコードのときだけ承認者の要る environment で止める判定、plan のロールの信頼の条件、environment の設定       |
+| [k6 のスクリプトの検査](./ci/loadtest.ja.md)                 | `ci-loadtest` が `k6 inspect` と、runner の中のアプリへの短い負荷試験で検査する内容と、手元での流し方                                                |
+| [デプロイ中の負荷試験 (k6)](./loadtest/k6.ja.md)             | デプロイ中に k6 で負荷をかけ、失敗の種類とバージョンごとの件数を数える手順                                                                           |
+| [v\* のタグのルールセット](./github/tag-ruleset.ja.md)       | デプロイの起点の `v*` のタグを、作成・更新・削除できる人を管理者に絞る                                                                               |
+| [main のルールセット](./github/main-ruleset.ja.md)           | `main` への変更を PR だけに絞り、force push と削除を止める                                                                                           |
+| [`@claude` への質問・レビュー・修正](./claude/mention.ja.md) | Issue と PR の会話の `@claude` に読み取りだけで答え、作業ブランチの開いている PR では頼まれた修正を push する `claude-mention` の使い方と守り        |
+| [Issue からの実装](./claude/implement.ja.md)                 | Issue を In progress にすると、Claude が `backend/`・`docs/`・`infra/` を実装して draft の PR を作る `claude-implement` の使い方と守り               |
+| [わざと失敗する版](./backend/fail-mode.ja.md)                | 版の名前が `-fail-exit` / `-fail-health` / `-fail-500` で終わる版をわざと失敗させ、サーキットブレーカーと 5xx のアラームによるロールバックを確かめる |
