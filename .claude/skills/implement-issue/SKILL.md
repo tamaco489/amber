@@ -1,7 +1,7 @@
 ---
 name: implement-issue
 description: GitHub Actions (claude-implement) の中で、In progress にした Issue を実装し、main に向けた draft の PR を作る。ワークフローの prompt から /implement-issue <番号> で呼ぶ。手元の会話では使わない。
-argument-hint: "[issue-number] [gh-flow-dir]"
+argument-hint: "[issue-number] [gh-flow-dir] [pr-body-file]"
 disable-model-invocation: true
 ---
 
@@ -10,6 +10,7 @@ disable-model-invocation: true
 Issue #$0 を実装し、`main` に向けた draft の PR を作る。
 `.github/workflows/claude-implement.yaml` が呼ぶ。手元の会話では使わない。
 2 つ目の引数 (`$1`) は、gh-flow のプラグインのディレクトリ (絶対パス) で、ワークフローが渡す。
+3 つ目の引数 (`$2`) は、PR の本文を書くファイル (絶対パス) で、ワークフローが渡す。Write の道具で書けるのは、リポジトリの外ではこのファイルだけ。
 
 ## 前提
 
@@ -118,7 +119,8 @@ git switch --no-track -c <作業ブランチ> origin/main
   - `docs/` の文書は、置き場所ではなく、何を説明しているかでスコープを選ぶ (`rules/labels.md`)
   - 本文は必須。何が問題だったか、どう変えたかを、日本語で書く
   - 末尾に `Co-Authored-By: Claude <noreply@anthropic.com>` を付ける
-- メッセージは、改行を含む 1 つの文字列で渡す。`$(cat <<EOF ...)` のようなコマンドの置き換えは、中の `cat` が許可に無く、拒否されるおそれがあるので使わない。PR の本文も同じ
+- メッセージは、改行を含む 1 つの文字列で渡す。`$(cat <<EOF ...)` のようなコマンドの置き換えは、中の `cat` が許可に無く、拒否されるおそれがあるので使わない
+- メッセージの 2 行目以降の行を `#` で始めない。引用符の中の改行のあとの `#` は、Claude Code の安全の確認で拒否される
 
   ```sh
   git commit -m "#<番号> <type>: <subject> (<スコープ>)
@@ -137,8 +139,11 @@ git switch --no-track -c <作業ブランチ> origin/main
 ### 6. draft の PR を作る
 
 ```sh
-gh pr create --draft --base main --head <作業ブランチ> --assignee tamaco489 --label <ラベル> --title "<題名>" --body "<本文>"
+gh pr create --draft --base main --head <作業ブランチ> --assignee tamaco489 --label <ラベル> --title "<題名>" --body-file $2
 ```
+
+- 本文は、先に Write の道具で `$2` に書き、`--body-file` で渡す。`--body "..."` は、本文の見出し (改行のあとの `#`) が Claude Code の安全の確認で拒否されるので使わない
+- `--body-file` のとき、gh-flow のフックは本文を検査しない。下の見出しの構成は、この手順で守る
 
 - 題名は `[issue-$0] [<type>] <タイトル>`。`<type>` はコミットの type (`feat` と綴る)。`<タイトル>` は、Issue の題名から先頭の `[<type>]` (サブ Issue なら `[sub] [<type>]`) を外したもの
 - assignee は `tamaco489` を明示する (`@me` は使わない)

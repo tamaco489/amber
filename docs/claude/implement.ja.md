@@ -102,6 +102,7 @@ PR のレビュー、draft の解除、マージは人が行います。
 
 - 編集: `Edit(/backend/**)`、`Edit(/docs/**)`、`Edit(/infra/**)`
 - gh-flow の規約の読み取り: `Read(/<runner の一時ディレクトリ>/claude-plugins/plugins/gh-flow/**)`
+- PR の本文のファイルの書き込み: `Edit(/<runner の一時ディレクトリ>/claude-pr/body.md)` (このファイル 1 つだけ)
 - Issue と PR の読み取り
   - `gh issue view`
   - `gh pr list`
@@ -127,6 +128,7 @@ PR のレビュー、draft の解除、マージは人が行います。
 - `git switch -c` は上流の設定を `.git/config` に書くため、`--no-track` を付けます。設定のファイルのロックがぶつかって、ブランチは作られたのに切り替わらないことがあったためです
 - `git switch <種別>/issue-*` は手元のブランチの切り替えだけで、push は下の規則と `main` のルールセットが守ります
 - `ls` や `cat` などの読み取りだけのコマンドは、Claude Code が規則なしで通します
+- PR の本文は、Write で一時ファイルに書いてから `gh pr create --body-file` で渡します。`--body "..."` で渡すと、引用符の中の改行のあとの `#` (見出し) が Claude Code の安全の確認で拒否されるためです。`--body-file` のときは gh-flow のフックが本文を検査しないので、見出しの構成はスキルの手順で守ります
 
 ### 禁止するもの
 
@@ -308,18 +310,12 @@ actionlint が対応したら、この設定を消します。
 
 ## 未確認のこと
 
-マージしたあとの最初の実行で確かめます。
+次の実行で確かめます。スキルの呼び出し、`settings` の許可、改行を含む `git commit -m`、隔離の中からの `git push`、structured output、`report-failure` のコメントと Todo への戻しは、試しの実行で動きました。
 
+- 隔離の中から `gh pr create --body-file` で PR を作れるか
 - runner で gh-flow のプラグインが入り、フックが Actions の中で呼ばれるか。動かなければ、規約をスキルに書く
-- `disable-model-invocation: true` を付けたスキルを、`prompt` の `/implement-issue <番号>` で呼べるか
 - `Skill(skill:gh-flow:*)` の書き方で、gh-flow のスキルを禁止できるか
 - `Edit(/backend/**)` などの許可で、`Write` による新しいファイルの作成が通るか
 - `Edit(/*.*)` の禁止が、直下のファイルだけに当たり、`backend/` などの中に当たらないか
-- Bash の隔離 (bubblewrap) の中から、`git push` と `gh pr create` が GitHub に届くか
-- 改行を含むコミットメッセージを、1 つの文字列で `git commit -m` に渡す形が、default モードで許可されるか
-- ペイロードの `issue.author_association` に、Issue の作者の値が入るか (入らなければ、ジョブは skipped になる)
-- action の `settings` で渡した許可 (ユーザーの設定の allow) が、Actions の実行で効くか
 - `--append-system-prompt-file` に渡した、作業のディレクトリからのパスが読まれるか
 - `Read(//<runner の一時ディレクトリ>/...)` の許可で、gh-flow の規約を読めるか
-- `--json-schema` の structured output が返り、`report-failure` が読めるか
-- ワークフローのトークン (`issues: write`) で、ステータスを Todo に戻せるか
