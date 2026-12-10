@@ -15,7 +15,7 @@ Back to the [documentation index](../README.md).
 | `.sh` files under `.github/workflows/scripts/` | shellcheck | Same as above (checked directly)                                |
 
 - A single finding fails the check, including shellcheck `info`
-- It runs on PRs that change files under `.github/workflows/`, and on pushes to `main`
+- It runs on PRs that change files under `.github/workflows/` or `.github/actionlint.yaml`, and on pushes to `main`
 - Versions are pinned in the `env` of `ci-actions.yaml` (actionlint 1.7.12, shellcheck 0.11.0). Downloads are verified with checksums. When bumping a version, update the checksum too
 - actionlint checks the inputs of popular actions only when they are referenced by a major-version tag (such as `@v4`). Actions in this repository are pinned to a commit SHA, so their `with:` inputs are not checked ([Pinning actions and images](./pinning.md))
 
@@ -34,3 +34,8 @@ just actions::shellcheck  # .sh files under scripts/ only
 When intended code triggers a finding, put `# shellcheck disable=<code>` on the line before it, with a comment explaining why.
 
 Example: `update-service.sh` of `cd-backend` wraps `--query` in single quotes on purpose, so that the JMESPath literal `` `PRIMARY` `` is not expanded. SC2016 is suppressed there.
+
+To suppress an actionlint finding, write the file and a regular expression for the finding's message under `paths` in `.github/actionlint.yaml`.
+Limit it to one file and one finding, and write the reason and when to remove the setting in a comment.
+
+Example: `status_changed` in `claude-implement` is an activity type that actionlint 1.7.12 does not know, so only that finding is ignored ([Implementing issues](../claude/implement.md)).

@@ -70,4 +70,5 @@ actionlint と shellcheck は `ci-actions.yaml` で、k6 は `loadtest/Dockerfil
 | [v\* のタグのルールセット](./github/tag-ruleset.ja.md)      | デプロイの起点の `v*` のタグを、作成・更新・削除できる人を管理者に絞る                                                                               |
 | [main のルールセット](./github/main-ruleset.ja.md)          | `main` への変更を PR だけに絞り、force push と削除を止める                                                                                           |
 | [`@claude` への質問とレビュー](./claude/mention.ja.md)      | Issue と PR の会話の `@claude` に、Claude が読み取りだけで答える `claude-mention` の使い方と、許可・禁止・プロンプトなどの守り                       |
+| [Issue からの実装](./claude/implement.ja.md)                | Issue を In progress にすると、Claude が `backend/`・`docs/`・`infra/` を実装して draft の PR を作る `claude-implement` の使い方と守り               |
 | [わざと失敗する版](./backend/fail-mode.ja.md)               | 版の名前が `-fail-exit` / `-fail-health` / `-fail-500` で終わる版をわざと失敗させ、サーキットブレーカーと 5xx のアラームによるロールバックを確かめる |
