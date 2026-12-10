@@ -41,19 +41,19 @@ It does not run on review comments on lines in a pull request's `Files changed` 
 
 The repository is public, so the workflow assumes prompt injection through text written by outsiders and attempts to take tokens out, and stacks the following.
 
-| Safeguard                  | What it does                                                                                            |
-| -------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Trigger condition          | Only when the comment contains `@claude` and its author is `OWNER`                                      |
-| Where the OAuth token sits | The secret `CLAUDE_CODE_OAUTH_TOKEN` of the environment `claude`. Only runs from `main` can read it     |
-| Comments passed to Claude  | `include_comments_by_actor` keeps only comments and reviews by the repository owner                     |
-| Permission mode            | `default`. Calls not in the allow list are denied, because nobody is there to approve them              |
-| Allow and deny lists       | See "What is allowed" and "What is denied" below                                                        |
-| Prompt                     | See "Prompt" below                                                                                      |
-| Subprocess environment     | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: 1` removes Anthropic and other secrets from the commands Claude runs |
-| Checkout                   | `persist-credentials: false`. No credentials are left in `.git/config`                                  |
-| Workflow token permissions | Reads and `id-token: write` only (see "Workflow token permissions" below)                               |
-| Turns and time             | `--max-turns 30` and `timeout-minutes: 20`                                                              |
-| Model                      | `claude-sonnet-5-5`                                                                                     |
+| Safeguard                  | What it does                                                                                                                                                                      |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Trigger condition          | Only when the comment contains `@claude` and its author is `OWNER`                                                                                                                |
+| Where the OAuth token sits | The secret `CLAUDE_CODE_OAUTH_TOKEN` of the environment `claude`. Only runs from `main` can read it                                                                               |
+| Comments passed to Claude  | `include_comments_by_actor` keeps only comments and reviews by the repository owner                                                                                               |
+| Permission mode            | `default`. Calls not in the allow list are denied, because nobody is there to approve them                                                                                        |
+| Allow and deny lists       | See "What is allowed" and "What is denied" below                                                                                                                                  |
+| Prompt                     | See "Prompt" below                                                                                                                                                                |
+| Subprocess environment     | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: 1` removes Anthropic and other secrets from the commands Claude runs. A step before the action installs bubblewrap and socat for the isolation |
+| Checkout                   | `persist-credentials: false`. No credentials are left in `.git/config`                                                                                                            |
+| Workflow token permissions | Reads and `id-token: write` only (see "Workflow token permissions" below)                                                                                                         |
+| Turns and time             | `--max-turns 30` and `timeout-minutes: 20`                                                                                                                                        |
+| Model                      | `claude-sonnet-5-5`                                                                                                                                                               |
 
 - The action defaults to auto mode, where calls not in the allow list still run if a safety review passes them. `--permission-mode default` in `claude_args` comes after the mode the action adds, so it wins
 - On pull requests, the action restores `.claude/`, `CLAUDE.md` and similar files from the base branch (`main`) before running Claude. Changing those settings on the pull request side does not widen what is allowed
