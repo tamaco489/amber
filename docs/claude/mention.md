@@ -62,6 +62,13 @@ It does not run on review comments on lines in a pull request's `Files changed` 
 
 On pull requests from forks, the action ends without doing anything (the default of `allow_fork_prs`).
 
+### Examples of requests
+
+- Question (in the conversation of an issue or a PR): `@claude in the "Safeguards" table of docs/claude/mention.md, what is the trigger condition?`
+- Fix request for a PR (in the conversation of a PR that takes fixes): `@claude add the missing rows to the table in docs/infra/runtime.md, and keep the Japanese version in line`
+
+- For a fix request, say what to fix and in which file. The request is then less likely to be judged vague
+
 ### References (usage)
 
 - DOC: <https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment>
