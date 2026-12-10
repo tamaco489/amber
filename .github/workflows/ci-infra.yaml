@@ -93,20 +93,94 @@ jobs:
         run: trivy config --config trivy.yaml --tf-vars "envs/$ENV_NAME/terraform.tfvars" "envs/$ENV_NAME"
 
   # ============================================================
+  # plan gate
+  # ============================================================
+  # plan を承認なしで流すか、承認者の要る environment (infra-plan-claude) で止めるかを決める
+  # plan は PR のコードを AWS の読み取りの権限つきで動かし、結果を公開の PR にコメントするため、
+  # Claude (claude[bot]) などリポジトリの持ち主のほかが書いたコードは、人が中身を見てから流す
+  # 承認なしで流すのは、次のすべてがリポジトリの持ち主のときだけ。1 つでも違えば承認を求める
+  # (アクティビティの読み取りに失敗したときは、このジョブが失敗し、どちらの plan も動かない)
+  #   - PR の作者 (github.event.pull_request.user.login)
+  #   - この実行を起こした人 (github.actor) と、この試行を起こした人 (github.triggering_actor。re-run で変わる)
+  #   - PR の head のブランチに push したすべての人 (リポジトリのアクティビティ。push した token の持ち主が記録される)
+  #     Claude が push したブランチから人が PR を作ったときと、Claude が push したあとに人が push したときを拾う
+  #     コミットの作者 (author / committer) は push する側が自由に書けるため、判定に使わない
+  # PR のコードを動かさないよう、checkout せず、判定をスクリプトに切り出さずにここに書く
+  #   - claude-code-action の FAQ では、Claude の GitHub App は .github/workflows/ を書き換えられない
+  #   - 書き換えられても、Claude が起こした実行は、plan のロールの actor_id の条件で、承認なしの形では引き受けられない
+  # DOC: https://docs.github.com/en/rest/repos/repos#list-repository-activities
+  # DOC: https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#github-context
+  infra-plan-gate:
+    runs-on: ubuntu-latest
+    permissions:
+      # リポジトリのアクティビティを読むため (Contents の read で読める)
+      contents: read
+    outputs:
+      approval: ${{ steps.check.outputs.approval }}
+    steps:
+      - name: Check who wrote the code
+        id: check
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          HEAD_REF: ${{ github.head_ref }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: |
+          # ブランチの名前に関わるアクティビティ (push、force push、作成、削除、マージ) をした人を、重なりなく並べる
+          # 持ち主が消えたアカウントのときは actor が null になるため、持ち主ではない名前に置き換える
+          pushers=$(gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/activity" \
+            -f ref="refs/heads/$HEAD_REF" -f per_page=100 \
+            --jq '.[] | .actor.login // "(unknown)"' | sort -u)
+
+          others=()
+          for who in "$PR_AUTHOR" "$ACTOR" "$TRIGGERING_ACTOR" $pushers; do
+            if [ "$who" != "$OWNER" ]; then
+              others+=("$who")
+            fi
+          done
+          # アクティビティが 1 件もないときは、push した人を確かめられないため、承認を求める
+          if [ -z "$pushers" ]; then
+            others+=("(no activity on refs/heads/$HEAD_REF)")
+          fi
+
+          approval=false
+          if [ "${#others[@]}" -gt 0 ]; then
+            approval=true
+          fi
+          echo "approval=$approval" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Plan gate"
+            echo ""
+            echo "- Approval required: \`$approval\`"
+            echo "- Pushers to \`$HEAD_REF\`: \`$(echo "$pushers" | paste -sd, -)\`"
+            echo "- Not the owner: \`${others[*]:-none}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ============================================================
   # plan check
   # ============================================================
   # OIDC で読み取り専用のロールを引き受け、AWS の今の状態に対して terraform plan を実行する
   # init (lock のチェックサム不足を含む)、validate、plan のどれかでエラーになると失敗する
   # 差分があるだけでは失敗にせず、plan の結果を PR にコメントする
+  # infra-plan は承認なしで、infra-plan-approval は承認者の要る environment で、同じ手順を流す (どちらか一方だけが動く)
+  #   - environment の名前を式で空にしたときに、environment なしとして扱われるかは公式に書かれていないため、ジョブを分ける
+  #   - 手順は YAML のアンカー (&plan-steps) で 1 か所に書き、もう一方から参照する
+  # DOC: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idenvironment
+  # DOC: https://github.blog/changelog/2025-09-18-actions-yaml-anchors-and-non-public-workflow-templates/
   infra-plan:
+    needs: infra-plan-gate
+    if: needs.infra-plan-gate.outputs.approval == 'false'
     runs-on: ubuntu-latest
-    permissions:
+    permissions: &plan-permissions
       contents: read
       # OIDC のトークンを発行して、plan 用のロールを引き受けるため
       id-token: write
       # plan の結果を PR にコメントするため
       pull-requests: write
-    steps:
+    steps: &plan-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Read Terraform version
         id: versions
@@ -149,3 +223,17 @@ jobs:
       - name: Fail if plan failed
         if: steps.plan.outputs.exitcode != '0'
         run: exit 1
+
+  # 承認者の要る environment で plan を流す (Claude などが書いたコードのとき)
+  #   - 承認されるまで runner に送られず、OIDC のトークンも発行されない
+  #   - environment を付けると、OIDC のトークンの sub が <prefix>:environment:infra-plan-claude になる。plan のロールは、この形も信頼する
+  #   - 判定が true でないとき (空のときを含む) は、こちらを動かす
+  # DOC: https://docs.github.com/en/actions/reference/security/oidc
+  # DOC: https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments
+  infra-plan-approval:
+    needs: infra-plan-gate
+    if: needs.infra-plan-gate.outputs.approval != 'false'
+    runs-on: ubuntu-latest
+    environment: infra-plan-claude
+    permissions: *plan-permissions
+    steps: *plan-steps

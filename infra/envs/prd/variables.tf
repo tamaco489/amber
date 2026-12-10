@@ -36,6 +36,14 @@ variable "github_repository" {
   type        = string
 }
 
+# ci-infra の plan を承認なしで流せる GitHub のアカウントの ID (リポジトリの持ち主)
+# ほかの人 (claude[bot] など) が起こした実行は、承認者の要る environment を通さないと plan のロールを引き受けられない
+# 値は gh api users/<login> --jq .id で確かめられる (名前を変えても変わらない)
+variable "github_plan_actor_id" {
+  description = "ID of the GitHub account whose pull_request runs of ci-infra may plan without approval."
+  type        = string
+}
+
 # backend.tf の bucket と key は変数を使えないため、同じ値をここでも渡す
 variable "tfstate_bucket" {
   description = "Name of the S3 bucket that stores the Terraform state. Must match backend.tf."

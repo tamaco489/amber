@@ -4,6 +4,7 @@ vpc_cidr = "10.2.0.0/16"
 
 github_oidc_sub_prefix = "repo:tamaco489@189016912/amber@1457865823"
 github_repository      = "tamaco489/amber"
+github_plan_actor_id   = "189016912"
 tfstate_bucket         = "prd-amber-tfstate"
 tfstate_key            = "envs/prd/terraform.tfstate"
 

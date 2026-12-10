@@ -3,22 +3,32 @@
 # ================================================================================
 
 # PR の ci-infra で terraform plan を実行するロール
-#   - 信頼条件: このリポジトリの pull_request イベントから発行されたトークンだけ
+#   - 信頼条件: このリポジトリの pull_request イベントで動く ci-infra から発行されたトークンだけ。次の 2 つの形を許す
+#     - 承認なしの plan (infra-plan ジョブ): sub が <prefix>:pull_request で、実行を起こした人 (actor_id) がリポジトリの持ち主
+#     - 承認ありの plan (infra-plan-approval ジョブ): sub が <prefix>:environment:<承認者の要る environment>
+#       ジョブが environment を参照すると、sub は pull_request の形ではなく environment の形になる
+#       トークンは承認されてから発行されるため、この形の sub は、人が承認した実行にしか出ない
+#   - actor_id で、Claude (claude[bot]) などが起こした実行は、ワークフローを書き換えても承認なしの形では引き受けられない
+#     actor_id は名前と違い、アカウントの名前を変えても変わらない
 #   - sub はリポジトリとアカウントの ID を含む形式 (immutable subject) で照合する
 #   - ID は名前を変えても変わらないため、同じ名前で作り直された別のリポジトリからは引き受けられない
 #   - フォークからの PR には OIDC のトークンが発行されないため、外部の PR からは引き受けられない
 #   - job_workflow_ref で、ci-infra のワークフローに限る (pull_request で動くほかのワークフローからは引き受けられない)
 #     ref は PR のマージ用の ref (refs/pull/<番号>/merge) になるため、番号の部分をワイルドカードにする
+#     environment を付けても ref は変わらないため、2 つの形の両方に同じ条件を付ける
 #   - 権限: 読み取り専用 (plan は AWS の現状を読むだけで、変更しない)。ただし秘密の値の読み取りは拒否する (下の deny_secret_reads)
 # DOC: https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html
 # DOC: https://docs.github.com/en/actions/reference/security/oidc
+# DOC: https://docs.github.com/en/rest/actions/oidc#get-the-customization-template-for-an-oidc-subject-claim-for-a-repository
 resource "aws_iam_role" "plan" {
   name               = "${local.name_prefix}-github-actions-plan"
   assume_role_policy = data.aws_iam_policy_document.plan_trust.json
 }
 
 data "aws_iam_policy_document" "plan_trust" {
+  # 承認なしの plan (リポジトリの持ち主が起こした実行だけ)
   statement {
+    sid     = "PlanWithoutApproval"
     actions = ["sts:AssumeRoleWithWebIdentity"]
 
     principals {
@@ -36,6 +46,41 @@ data "aws_iam_policy_document" "plan_trust" {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
       values   = ["${var.github_oidc_sub_prefix}:pull_request"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:actor_id"
+      values   = [var.github_plan_actor_id]
+    }
+
+    condition {
+      test     = "StringLike"
+      variable = "token.actions.githubusercontent.com:job_workflow_ref"
+      values   = ["${local.workflow_ref_prefix}/ci-infra.yaml@refs/pull/*"]
+    }
+  }
+
+  # 承認ありの plan (承認者の要る environment で、人が承認した実行だけ)
+  statement {
+    sid     = "PlanWithApproval"
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [data.aws_iam_openid_connect_provider.github.arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = ["${var.github_oidc_sub_prefix}:environment:${local.plan_approval_environment}"]
     }
 
     condition {
