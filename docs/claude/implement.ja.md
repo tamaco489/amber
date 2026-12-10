@@ -50,6 +50,12 @@ PR のレビュー、draft の解除、マージは人が行います。
 - 手元のコンテナや `prd` でしか確かめられない完了条件は、`## 動作確認` にチェックの無い `未確認` として並びます。確かめるのは人です
 - 止まったときは、`report-failure` のジョブが Issue に理由をコメントし、ステータスを Todo に戻します (下の「止まったとき」)
 
+### 動いたかの確かめ方
+
+- Actions に、その Issue の `claude-implement` の実行があり、動いているか終わっている (ジョブが skipped なら、起動の条件を満たしていません)
+- `main` に向けた draft の PR があり、作業ブランチが `<種別>/issue-<番号>/<名前>` の形になっている
+- PR の本文に `Closes #<番号>` があり、マージすると Issue が閉じる
+
 ### 参考 (使い方)
 
 - DOC: <https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issues>
