@@ -23,6 +23,16 @@ variable "github_repository" {
   }
 }
 
+variable "github_plan_actor_id" {
+  description = "ID of the GitHub account (actor_id claim) whose pull_request runs of ci-infra may assume the plan role without an approval environment."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.github_plan_actor_id))
+    error_message = "github_plan_actor_id must be a numeric GitHub account ID."
+  }
+}
+
 variable "tfstate_bucket" {
   description = "Name of the S3 bucket that stores the Terraform state."
   type        = string

@@ -8,6 +8,10 @@ locals {
   #   - job_workflow_ref は <前半>/<ワークフローのファイル>@<ref> の形で、sub と違い immutable subject の ID を含まない
   workflow_ref_prefix = "${var.github_repository}/.github/workflows"
 
+  # ci-infra の承認ありの plan (infra-plan-approval ジョブ) が参照する environment の名前
+  #   - ci-infra.yaml の environment と合わせる。名前を変えたら、GitHub の environment も作り直す
+  plan_approval_environment = "infra-plan-claude"
+
   # deploy 用のロールが操作する ECS のリソース
   #   - ECS のクラスター、サービス、タスクのロールは enable_runtime = false の間は存在しないため、
   #     modules/ecs の出力ではなく、同じ命名規則で組み立てた ARN を使う (modules/ecs の名前を変えたら合わせる)
