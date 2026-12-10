@@ -206,6 +206,13 @@ The skill `implement-issue` goes in this order.
 `.github/actionlint.yaml` ignores only this finding in `claude-implement.yaml`.
 Remove that setting once actionlint supports it.
 
+## Reading the logs
+
+- The action prints only the number of denied tool calls. The full output (`show_full_output`) is not used, because it puts tool results into the public logs as well
+- Instead, the step after the action, `Show permission denials and the final response`, prints only these two things from the execution record (`execution_file`)
+  - The denied calls (`denied: <tool name> <input>`)
+  - Claude's final response
+
 ## Prerequisites
 
 In addition to the settings in [Questions and reviews with `@claude`](./mention.md#prerequisites) (Claude's GitHub App, the environment `claude` and its secret), finish the following.
