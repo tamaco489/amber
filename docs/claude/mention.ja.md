@@ -143,6 +143,13 @@ PR の `Files changed` の行に付けるレビューのコメント (`pull_requ
 - コメントの投稿と、`gh` の呼び出しは、ワークフローのトークンではなく、App のトークンで行います。そのため、`issues` と `pull-requests` の書き込みは付けません
 - App のトークンは、ジョブの終わりに action が取り消します
 
+## ログの見方
+
+- action は、拒否されたツールの呼び出しの件数しか出しません。全部の出力 (`show_full_output`) は、ツールの結果まで公開のログに出るので使いません
+- 代わりに、action のあとの手順 `Show permission denials and the final response` が、実行の記録 (`execution_file`) から次の 2 つだけを出します
+  - 拒否された呼び出し (`denied: <ツール名> <入力>`)
+  - Claude の最後の応答
+
 ## 前提の設定
 
 | 設定                                     | 場所                           |

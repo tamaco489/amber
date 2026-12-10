@@ -143,6 +143,13 @@ Reasons and caveats
 - Posting comments and calling `gh` use the App token, not the workflow token. So the workflow does not get write access to `issues` or `pull-requests`
 - The action revokes the App token at the end of the job
 
+## Reading the logs
+
+- The action prints only the number of denied tool calls. The full output (`show_full_output`) is not used, because it puts tool results into the public logs as well
+- Instead, the step after the action, `Show permission denials and the final response`, prints only these two things from the execution record (`execution_file`)
+  - The denied calls (`denied: <tool name> <input>`)
+  - Claude's final response
+
 ## Prerequisites
 
 | Setting                                  | Where                                |

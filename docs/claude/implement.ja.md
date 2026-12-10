@@ -206,6 +206,13 @@ PR のレビュー、draft の解除、マージは人が行います。
 `.github/actionlint.yaml` で、`claude-implement.yaml` のこの指摘だけを無視します。
 actionlint が対応したら、この設定を消します。
 
+## ログの見方
+
+- action は、拒否されたツールの呼び出しの件数しか出しません。全部の出力 (`show_full_output`) は、ツールの結果まで公開のログに出るので使いません
+- 代わりに、action のあとの手順 `Show permission denials and the final response` が、実行の記録 (`execution_file`) から次の 2 つだけを出します
+  - 拒否された呼び出し (`denied: <ツール名> <入力>`)
+  - Claude の最後の応答
+
 ## 前提の設定
 
 [`@claude` への質問とレビュー](./mention.ja.md#前提の設定) の設定 (Claude の GitHub App、environment `claude`、secret) に加えて、次を済ませます。
