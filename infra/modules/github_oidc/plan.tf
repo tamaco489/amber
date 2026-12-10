@@ -120,13 +120,19 @@ data "aws_iam_policy_document" "plan_deny_secret_reads" {
   }
 
   # KMS での復号
-  #   - amber のパラメーター (SecureString) の復号だけは除く。aws_ssm_parameter の refresh が値を復号するため、塞ぐと plan が失敗する
-  #   - Parameter Store は、暗号化のコンテキストの PARAMETER_ARN にパラメーターの ARN を入れて KMS を呼ぶ
-  #   - キーが無いリクエスト (Parameter Store を通らない復号) では、StringNotLike は真になり、拒否される
+  #   - 次の 2 つの復号だけは除く。どちらかに当たらない復号は拒否する (同じ statement の条件は AND のため)
+  #   - amber のパラメーター (SecureString): aws_ssm_parameter の refresh が値を復号するため、塞ぐと plan が失敗する
+  #     Parameter Store は、暗号化のコンテキストの PARAMETER_ARN にパラメーターの ARN を入れて KMS を呼ぶ
+  #   - 通知の Lambda の環境変数: 復号できないと、plan のロールからは環境変数が空に見え、どの PR の plan にも
+  #     「環境変数を足す」という偽の差分が出て、本当の差分が埋もれる
+  #     中身はチャンネルの ID とパラメーターの名前で、秘密の値ではない (トークンの値は SSM に置き、環境変数には名前だけを置く)
+  #     Lambda は、暗号化のコンテキストの aws:lambda:FunctionArn に関数の ARN を入れて KMS を呼ぶ
+  #   - キーが無いリクエスト (上の 2 つを通らない復号) では、否定の演算子は真になり、拒否される
   # DOC: https://docs.aws.amazon.com/systems-manager/latest/userguide/secure-string-parameter-kms-encryption.html
+  # DOC: https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars-encryption.html
   # DOC: https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_condition_operators.html
   statement {
-    sid       = "DenyDecryptOutsideAmberParameters"
+    sid       = "DenyDecryptOutsideAmber"
     effect    = "Deny"
     actions   = ["kms:Decrypt"]
     resources = ["*"]
@@ -135,6 +141,12 @@ data "aws_iam_policy_document" "plan_deny_secret_reads" {
       test     = "StringNotLike"
       variable = "kms:EncryptionContext:PARAMETER_ARN"
       values   = ["arn:aws:ssm:${local.region}:${local.account_id}:parameter/${local.name_prefix}/*"]
+    }
+
+    condition {
+      test     = "StringNotEquals"
+      variable = "kms:EncryptionContext:aws:lambda:FunctionArn"
+      values   = [var.notifier_function_arn]
     }
   }
 }
