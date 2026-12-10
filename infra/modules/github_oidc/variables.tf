@@ -13,6 +13,16 @@ variable "github_oidc_sub_prefix" {
   }
 }
 
+variable "github_repository" {
+  description = "Repository in the owner/name form, used to build the job_workflow_ref claim of GitHub OIDC tokens (e.g. <owner>/<repo>)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[^/]+/[^/]+$", var.github_repository))
+    error_message = "github_repository must be in the owner/name form."
+  }
+}
+
 variable "tfstate_bucket" {
   description = "Name of the S3 bucket that stores the Terraform state."
   type        = string

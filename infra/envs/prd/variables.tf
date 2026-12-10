@@ -30,6 +30,12 @@ variable "github_oidc_sub_prefix" {
   type        = string
 }
 
+# GitHub のリポジトリ (<owner>/<repo>)。OIDC のロールを引き受けられるワークフローを、job_workflow_ref で絞るのに使う
+variable "github_repository" {
+  description = "GitHub repository in the owner/name form."
+  type        = string
+}
+
 # backend.tf の bucket と key は変数を使えないため、同じ値をここでも渡す
 variable "tfstate_bucket" {
   description = "Name of the S3 bucket that stores the Terraform state. Must match backend.tf."

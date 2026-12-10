@@ -11,6 +11,7 @@ module "github_oidc" {
 
   env                    = var.env
   github_oidc_sub_prefix = var.github_oidc_sub_prefix
+  github_repository      = var.github_repository
   tfstate_bucket         = var.tfstate_bucket
   tfstate_key            = var.tfstate_key
   ecr_repository_arn     = module.ecr_api.repository_arn
