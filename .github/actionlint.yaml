@@ -1,0 +1,9 @@
+# actionlint の設定。リポジトリの直下で actionlint を実行すると、自動で読み込まれる
+# DOC: https://github.com/rhysd/actionlint/blob/main/docs/config.md
+paths:
+  # Issue のステータスの activity type (status_changed) は、actionlint 1.7.12 が知らないため、この 1 件だけを無視する
+  # actionlint が対応したら、この設定を消す
+  # DOC: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issues
+  .github/workflows/claude-implement.yaml:
+    ignore:
+      - 'invalid activity type "status_changed" for "issues" Webhook event'
