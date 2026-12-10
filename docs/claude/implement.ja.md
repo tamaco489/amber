@@ -298,7 +298,7 @@ actionlint が対応したら、この設定を消します。
 
 ## 前提の設定
 
-[`@claude` への質問とレビュー](./mention.ja.md#前提の設定) の設定 (Claude の GitHub App、environment `claude`、secret) に加えて、次を済ませます。
+[`@claude` への質問・レビュー・修正](./mention.ja.md#前提の設定) の設定 (Claude の GitHub App、environment `claude`、secret) に加えて、次を済ませます。
 
 | 設定                                                     | 場所                                     |
 | -------------------------------------------------------- | ---------------------------------------- |

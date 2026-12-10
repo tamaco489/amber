@@ -33,7 +33,7 @@ AWS (東京) に Terraform で構築し、小さな Go のアプリを動かす�
 | [docs/ci/pinning.ja.md](docs/ci/pinning.ja.md)                 | action とイメージの固定 (SHA、ダイジェスト) と Dependabot での更新 (`.github/dependabot.yml`)                         | 固定の対象・書き方・Dependabot の設定を変えたとき                                                    |
 | [docs/ci/plan-approval.ja.md](docs/ci/plan-approval.ja.md)     | `ci-infra` の plan を Claude などのコードのときだけ承認制にする判定と、plan のロールの信頼の条件                      | 判定・environment・plan のロールの信頼の条件を変えたとき                                             |
 | [docs/ci/loadtest.ja.md](docs/ci/loadtest.ja.md)               | `ci-loadtest` の検査 (`k6 inspect`、runner の中のアプリへの短い負荷試験) と手元での流し方                             | 検査の内容・動くとき・just の版を変えたとき                                                          |
-| [docs/claude/mention.ja.md](docs/claude/mention.ja.md)         | `@claude` に読み取りだけで答える `claude-mention` の使い方と守り (許可、禁止、プロンプト)                             | `claude-mention` の起動の条件・許可と禁止・プロンプト・権限を変えたとき                              |
+| [docs/claude/mention.ja.md](docs/claude/mention.ja.md)         | `@claude` に答え、作業ブランチの PR では修正を push する `claude-mention` の使い方と守り (許可、禁止、プロンプト)     | `claude-mention` の起動の条件・許可と禁止・プロンプト・権限を変えたとき                              |
 | [docs/claude/implement.ja.md](docs/claude/implement.ja.md)     | In progress の Issue を実装して draft の PR を作る `claude-implement` の使い方と守り (許可、禁止、プロンプト、スキル) | `claude-implement` かスキル `implement-issue` の起動の条件・許可と禁止・プロンプト・手順を変えたとき |
 | [docs/loadtest/k6.ja.md](docs/loadtest/k6.ja.md)               | デプロイ中の k6 の負荷試験 (`loadtest/`) の閾値・失敗の種類・流し方                                                   | 閾値・失敗の種類・k6 の版・レシピを変えたとき                                                        |
 

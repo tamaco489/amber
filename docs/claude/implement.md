@@ -298,7 +298,7 @@ Remove that setting once actionlint supports it.
 
 ## Prerequisites
 
-In addition to the settings in [Questions and reviews with `@claude`](./mention.md#prerequisites) (Claude's GitHub App, the environment `claude` and its secret), finish the following.
+In addition to the settings in [Questions, reviews and fixes with `@claude`](./mention.md#prerequisites) (Claude's GitHub App, the environment `claude` and its secret), finish the following.
 
 | Setting                                                                    | Where                                    |
 | -------------------------------------------------------------------------- | ---------------------------------------- |
