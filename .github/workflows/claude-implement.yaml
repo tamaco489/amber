@@ -158,6 +158,10 @@ jobs:
       # DOC: https://code.claude.com/docs/en/cli-reference
       # DOC: https://github.com/anthropics/claude-code-action/blob/d305b0f28abc435c6c13fb5a49abec683fbfc74f/docs/security.md
       # DOC: https://github.com/anthropics/claude-code-action/blob/d305b0f28abc435c6c13fb5a49abec683fbfc74f/base-action/src/setup-claude-code-settings.ts
+      # PR の本文は、Write で runner の一時ファイルに書き、gh pr create --body-file で渡す
+      #   - 本文を --body "..." で渡すと、引用符の中の改行のあとの # (見出し) が、Claude Code の安全の確認で拒否される
+      #   - 書いてよいのはこのファイル 1 つだけにする。パスは prompt の 3 つ目の引数でスキルに渡す
+      #   - --body-file にすると、gh-flow のフックは本文の見出しを検査しない。見出しはスキルの手順で守る
       - id: claude
         uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         if: steps.existing.outputs.found != 'true'
@@ -165,7 +169,7 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           plugin_marketplaces: ${{ runner.temp }}/claude-plugins
           plugins: gh-flow@tamaco489
-          prompt: /implement-issue ${{ github.event.issue.number }} ${{ runner.temp }}/claude-plugins/plugins/gh-flow
+          prompt: /implement-issue ${{ github.event.issue.number }} ${{ runner.temp }}/claude-plugins/plugins/gh-flow ${{ runner.temp }}/claude-pr/body.md
           settings: .github/claude/implement/settings.json
           claude_args: |
             --model claude-sonnet-5-5
@@ -173,6 +177,7 @@ jobs:
             --strict-mcp-config
             --permission-mode default
             --allowedTools "Read(/${{ runner.temp }}/claude-plugins/plugins/gh-flow/**)"
+            --allowedTools "Edit(/${{ runner.temp }}/claude-pr/body.md)"
             --allowedTools "Edit(/backend/**),Edit(/docs/**),Edit(/infra/**)"
             --disallowedTools "Edit(/.claude/**),Edit(/.github/**),Edit(/.git/**),Edit(/loadtest/**),Edit(/*.*),Edit(/justfile)"
             --disallowedTools "Bash(git push origin *:*),Bash(git push * +*),Bash(git push *refs/*),Bash(git push *--force*),Bash(git push -f*),Bash(git push * -f*),Bash(git push *--delete*),Bash(git push -d*),Bash(git push * -d*),Bash(git push *--mirror*),Bash(git push *--all*),Bash(git push *--tags*),Bash(git push *--receive-pack*),Bash(git push *--exec*),Bash(git push * main*),Bash(git push * v*)"
