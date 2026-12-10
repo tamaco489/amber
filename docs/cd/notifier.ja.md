@@ -14,12 +14,12 @@
 - 関数は、デプロイの通知とアラームの通知の両方を受けます。アラームの通知を投稿するチャンネルは、環境変数 `SLACK_ALERT_CHANNEL_ID` (Terraform が入れる) で決まります。無いときは、アラームのイベントを飛ばすだけで、デプロイの通知は止まりません。そのため、Terraform の apply とコードを置く順番は問いません
 - 関数は置いておくだけでは料金がかからない (リクエストと実行時間の課金) ため、`enable_runtime` では消さずに常に置きます
 
-| 項目     | 値                                                                        |
-| -------- | ------------------------------------------------------------------------- |
-| 関数     | `prd-amber-notification` (`provided.al2023`、`arm64`、128 MB、30 秒)      |
-| ロール   | `prd-amber-github-actions-notifier`                                       |
-| 信頼条件 | このリポジトリの `main` のブランチから発行された OIDC のトークンだけ      |
-| 権限     | この関数の `lambda:UpdateFunctionCode`、`lambda:GetFunctionConfiguration` |
+| 項目     | 値                                                                                                                                  |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 関数     | `prd-amber-notification` (`provided.al2023`、`arm64`、128 MB、30 秒)                                                                |
+| ロール   | `prd-amber-github-actions-notifier`                                                                                                 |
+| 信頼条件 | このリポジトリの `main` のブランチで動く `cd-notifier.yaml` から発行された OIDC のトークンだけ (`sub` と `job_workflow_ref` で絞る) |
+| 権限     | この関数の `lambda:UpdateFunctionCode`、`lambda:GetFunctionConfiguration`                                                           |
 
 ## 動くとき
 

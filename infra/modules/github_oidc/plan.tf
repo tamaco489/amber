@@ -7,7 +7,11 @@
 #   - sub はリポジトリとアカウントの ID を含む形式 (immutable subject) で照合する
 #   - ID は名前を変えても変わらないため、同じ名前で作り直された別のリポジトリからは引き受けられない
 #   - フォークからの PR には OIDC のトークンが発行されないため、外部の PR からは引き受けられない
-#   - 権限: 読み取り専用 (plan は AWS の現状を読むだけで、変更しない)
+#   - job_workflow_ref で、ci-infra のワークフローに限る (pull_request で動くほかのワークフローからは引き受けられない)
+#     ref は PR のマージ用の ref (refs/pull/<番号>/merge) になるため、番号の部分をワイルドカードにする
+#   - 権限: 読み取り専用 (plan は AWS の現状を読むだけで、変更しない)。ただし秘密の値の読み取りは拒否する (下の deny_secret_reads)
+# DOC: https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html
+# DOC: https://docs.github.com/en/actions/reference/security/oidc
 resource "aws_iam_role" "plan" {
   name               = "${local.name_prefix}-github-actions-plan"
   assume_role_policy = data.aws_iam_policy_document.plan_trust.json
@@ -32,6 +36,12 @@ data "aws_iam_policy_document" "plan_trust" {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
       values   = ["${var.github_oidc_sub_prefix}:pull_request"]
+    }
+
+    condition {
+      test     = "StringLike"
+      variable = "token.actions.githubusercontent.com:job_workflow_ref"
+      values   = ["${local.workflow_ref_prefix}/ci-infra.yaml@refs/pull/*"]
     }
   }
 }
@@ -69,5 +79,74 @@ data "aws_iam_policy_document" "plan_tfstate" {
     sid       = "ManageLock"
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
     resources = ["arn:aws:s3:::${var.tfstate_bucket}/${var.tfstate_key}.tflock"]
+  }
+}
+
+# 秘密の値の読み取りを拒否する
+#   - ReadOnlyAccess は、S3 のオブジェクト、SSM のパラメーター、Secrets Manager の値、KMS の復号まで許す
+#   - plan のロールは PR のコードで動くため、plan に要らない秘密の値は、明示的な Deny で読めないようにする
+#   - 明示的な Deny は、ReadOnlyAccess の Allow より優先される
+# DOC: https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html
+resource "aws_iam_role_policy" "plan_deny_secret_reads" {
+  name   = "deny-secret-reads"
+  role   = aws_iam_role.plan.id
+  policy = data.aws_iam_policy_document.plan_deny_secret_reads.json
+}
+
+data "aws_iam_policy_document" "plan_deny_secret_reads" {
+  # tfstate のバケットのほかの、S3 のオブジェクトの中身
+  statement {
+    sid           = "DenyObjectReadOutsideState"
+    effect        = "Deny"
+    actions       = ["s3:GetObject", "s3:GetObjectVersion"]
+    not_resources = ["arn:aws:s3:::${var.tfstate_bucket}/*"]
+  }
+
+  # amber のほかの、SSM のパラメーターの値 (GetParameter、GetParameters、GetParametersByPath、GetParameterHistory)
+  #   - amber のパラメーター (/<env>-amber/...、modules/notification) は、plan が refresh で読むため除く
+  statement {
+    sid           = "DenyParameterReadOutsideAmber"
+    effect        = "Deny"
+    actions       = ["ssm:GetParameter*"]
+    not_resources = ["arn:aws:ssm:${local.region}:${local.account_id}:parameter/${local.name_prefix}/*"]
+  }
+
+  # Secrets Manager の値 (amber は Secrets Manager を使っていない)
+  statement {
+    sid       = "DenySecretValue"
+    effect    = "Deny"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = ["*"]
+  }
+
+  # KMS での復号
+  #   - 次の 2 つの復号だけは除く。どちらかに当たらない復号は拒否する (同じ statement の条件は AND のため)
+  #   - amber のパラメーター (SecureString): aws_ssm_parameter の refresh が値を復号するため、塞ぐと plan が失敗する
+  #     Parameter Store は、暗号化のコンテキストの PARAMETER_ARN にパラメーターの ARN を入れて KMS を呼ぶ
+  #   - 通知の Lambda の環境変数: 復号できないと、plan のロールからは環境変数が空に見え、どの PR の plan にも
+  #     「環境変数を足す」という偽の差分が出て、本当の差分が埋もれる
+  #     中身はチャンネルの ID とパラメーターの名前で、秘密の値ではない (トークンの値は SSM に置き、環境変数には名前だけを置く)
+  #     Lambda は、暗号化のコンテキストの aws:lambda:FunctionArn に関数の ARN を入れて KMS を呼ぶ
+  #   - キーが無いリクエスト (上の 2 つを通らない復号) では、否定の演算子は真になり、拒否される
+  # DOC: https://docs.aws.amazon.com/systems-manager/latest/userguide/secure-string-parameter-kms-encryption.html
+  # DOC: https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars-encryption.html
+  # DOC: https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_condition_operators.html
+  statement {
+    sid       = "DenyDecryptOutsideAmber"
+    effect    = "Deny"
+    actions   = ["kms:Decrypt"]
+    resources = ["*"]
+
+    condition {
+      test     = "StringNotLike"
+      variable = "kms:EncryptionContext:PARAMETER_ARN"
+      values   = ["arn:aws:ssm:${local.region}:${local.account_id}:parameter/${local.name_prefix}/*"]
+    }
+
+    condition {
+      test     = "StringNotEquals"
+      variable = "kms:EncryptionContext:aws:lambda:FunctionArn"
+      values   = [var.notifier_function_arn]
+    }
   }
 }

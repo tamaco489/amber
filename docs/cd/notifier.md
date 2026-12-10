@@ -14,12 +14,12 @@ Terraform (`infra/modules/notification/lambda.tf`) creates the function itself, 
 - The function receives both the deployment notifications and the alarm notifications. The channel for the alarm notifications comes from the environment variable `SLACK_ALERT_CHANNEL_ID` (set by Terraform). Without it, the function only skips alarm events and keeps notifying deployments, so the order of the Terraform apply and the code deployment does not matter
 - The function costs nothing while idle (billed per request and duration), so it is not removed by `enable_runtime` and always exists
 
-| Item        | Value                                                                             |
-| ----------- | --------------------------------------------------------------------------------- |
-| Function    | `prd-amber-notification` (`provided.al2023`, `arm64`, 128 MB, 30 seconds)         |
-| Role        | `prd-amber-github-actions-notifier`                                               |
-| Trust       | Only OIDC tokens issued for the `main` branch of this repository                  |
-| Permissions | `lambda:UpdateFunctionCode` and `lambda:GetFunctionConfiguration` on the function |
+| Item        | Value                                                                                                                                      |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Function    | `prd-amber-notification` (`provided.al2023`, `arm64`, 128 MB, 30 seconds)                                                                  |
+| Role        | `prd-amber-github-actions-notifier`                                                                                                        |
+| Trust       | Only OIDC tokens issued for `cd-notifier.yaml` running on the `main` branch of this repository (checked with `sub` and `job_workflow_ref`) |
+| Permissions | `lambda:UpdateFunctionCode` and `lambda:GetFunctionConfiguration` on the function                                                          |
 
 ## When it runs
 

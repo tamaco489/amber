@@ -5,7 +5,10 @@
 # cd-backend でイメージを push し、ECS にデプロイするロール
 #   - 信頼条件: このリポジトリの v* のタグから発行されたトークンだけ (タグの push と、タグを選んだ workflow_dispatch)
 #   - ブランチから実行すると sub が refs/heads/... になるため、引き受けられない
+#   - job_workflow_ref で、cd-backend のワークフローに限る (v* のタグで動くほかのワークフローからは引き受けられない)
 #   - 権限: ECR への push、タスク定義の登録、サービスの更新、タスクのロールを ECS に渡すこと、デプロイを始めたことの通知
+# DOC: https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html
+# DOC: https://docs.github.com/en/actions/reference/security/oidc
 resource "aws_iam_role" "deploy" {
   name               = "${local.name_prefix}-github-actions-deploy"
   assume_role_policy = data.aws_iam_policy_document.deploy_trust.json
@@ -30,6 +33,12 @@ data "aws_iam_policy_document" "deploy_trust" {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
       values   = ["${var.github_oidc_sub_prefix}:ref:refs/tags/v*"]
+    }
+
+    condition {
+      test     = "StringLike"
+      variable = "token.actions.githubusercontent.com:job_workflow_ref"
+      values   = ["${local.workflow_ref_prefix}/cd-backend.yaml@refs/tags/v*"]
     }
   }
 }
