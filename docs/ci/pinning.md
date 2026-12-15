@@ -24,7 +24,7 @@ Workflow actions and container images are pinned not by tag but by a value that 
 | Target                                | Form                                              | Example                                                              |
 | ------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------- |
 | `uses:` in `.github/workflows/*.yaml` | `owner/repo@<40-character SHA> # v<full version>` | `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1` |
-| `FROM` in `backend/Dockerfile`        | `<image>:<tag>@sha256:<digest>`                   | `golang:1.27.4@sha256:5f1b98fa...`                                   |
+| `FROM` in `backend/Dockerfile`        | `<image>:<tag>@sha256:<digest>`                   | `golang:1.27.5@sha256:5f1b98fa...`                                   |
 | `FROM` in `loadtest/Dockerfile` (k6)  | Same as above                                     | `grafana/k6:2.4.0@sha256:d41bb79c...`                                |
 
 - The comment on `uses:` is a full version such as `# v7.0.1`, not `# v7`. Dependabot rewrites a comment that ends with the most specific tag on the old SHA to the one for the new version
@@ -45,7 +45,7 @@ Workflow actions and container images are pinned not by tag but by a value that 
 git ls-remote --tags https://github.com/actions/checkout | grep -E 'refs/tags/v7(\.|$|\^)'
 
 # Image: the digest of the index (the Digest: line)
-docker buildx imagetools inspect golang:1.27.4
+docker buildx imagetools inspect golang:1.27.5
 ```
 
 - Use a SHA from the action's own repository. A commit in a fork can also be fetched under the original repository's name, so do not copy SHAs from elsewhere; look them up with `git ls-remote` against the original repository

@@ -40,7 +40,7 @@ actionlint and shellcheck are pinned in `ci-actions.yaml`, k6 by the container i
 
 | Tool          | Version | Used for                                                                                                                                                                    |
 | ------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Go            | 1.27.4  | The test application (`/health`, `/` returning its version, `POST /v1/carts/{cart_id}/checkout` confirming an order, and `POST /v1/purchases` taking 45 seconds to respond) |
+| Go            | 1.27.5  | The test application (`/health`, `/` returning its version, `POST /v1/carts/{cart_id}/checkout` confirming an order, and `POST /v1/purchases` taking 45 seconds to respond) |
 | golangci-lint | 2.15.0  | Linting and format checks for Go                                                                                                                                            |
 | Docker        | 29.8.2  | Building `linux/arm64` images                                                                                                                                               |
 | Terraform     | 1.17.2  | Defining AWS resources                                                                                                                                                      |
