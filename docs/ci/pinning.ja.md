@@ -24,7 +24,7 @@
 | 対象                                  | 書き方                                             | 例                                                                   |
 | ------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------- |
 | `.github/workflows/*.yaml` の `uses:` | `owner/repo@<40 文字の SHA> # v<完全なバージョン>` | `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1` |
-| `backend/Dockerfile` の `FROM`        | `<イメージ>:<タグ>@sha256:<ダイジェスト>`          | `golang:1.27.4@sha256:5f1b98fa...`                                   |
+| `backend/Dockerfile` の `FROM`        | `<イメージ>:<タグ>@sha256:<ダイジェスト>`          | `golang:1.27.5@sha256:5f1b98fa...`                                   |
 | `loadtest/Dockerfile` の `FROM` (k6)  | 同上                                               | `grafana/k6:2.4.0@sha256:d41bb79c...`                                |
 
 - `uses:` のコメントは、`# v7` ではなく `# v7.0.1` のような完全なバージョンにします。Dependabot は、古い SHA に付いた一番細かいタグで終わるコメントを、新しい版のものに書き換えます
@@ -45,7 +45,7 @@
 git ls-remote --tags https://github.com/actions/checkout | grep -E 'refs/tags/v7(\.|$|\^)'
 
 # イメージ: インデックスのダイジェスト (Digest: の行)
-docker buildx imagetools inspect golang:1.27.4
+docker buildx imagetools inspect golang:1.27.5
 ```
 
 - SHA は、その action のリポジトリのものを使います。フォークの commit も元のリポジトリの名前で取り出せてしまうため、ほかの場所から写さず、元のリポジトリの `git ls-remote` で引きます

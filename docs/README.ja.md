@@ -40,7 +40,7 @@ actionlint と shellcheck は `ci-actions.yaml` で、k6 は `loadtest/Dockerfil
 
 | ツール        | バージョン | 用途                                                                                                                                                 |
 | ------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Go            | 1.27.4     | 検証用のアプリ (`/health`、バージョン番号を返す `/`、注文を確定する `POST /v1/carts/{cart_id}/checkout`、45 秒かけて返す購入の `POST /v1/purchases`) |
+| Go            | 1.27.5     | 検証用のアプリ (`/health`、バージョン番号を返す `/`、注文を確定する `POST /v1/carts/{cart_id}/checkout`、45 秒かけて返す購入の `POST /v1/purchases`) |
 | golangci-lint | 2.15.0     | Go の lint と整形の検査                                                                                                                              |
 | Docker        | 29.8.2     | `linux/arm64` のイメージのビルド                                                                                                                     |
 | Terraform     | 1.17.2     | AWS のリソースの定義                                                                                                                                 |
