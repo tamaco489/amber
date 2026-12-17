@@ -28,7 +28,7 @@ variable "alb_arn_suffix" {
   type        = string
 }
 
-variable "target_group_arn" {
+variable "primary_target_group_arn" {
   description = "ARN of the target group (blue) that the service registers its tasks in at first. In blue/green deployments, ECS switches between it and the alternate target group."
   type        = string
 }
