@@ -5,7 +5,7 @@ set -uo pipefail
 source "$(dirname "$0")/../lib.sh"
 require_amber_account
 
-section "EventBridge: ルール (4 本)"
+section "EventBridge: ルール (5 本)"
 query '[.Rules[] | {name: .Name, state: .State}] | sort_by(.name)' \
     aws events list-rules --name-prefix prd-amber-
 
