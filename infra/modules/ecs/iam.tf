@@ -48,7 +48,7 @@ resource "aws_iam_role" "task" {
 
 # インフラストラクチャロール
 #   - ECS のブルー/グリーン、カナリア、リニアで、ECS がリスナーのルールの重みとターゲットグループを書き換えるときに使う
-#   - ローリングでは使わない。方式を切り替えるときにサービスの設定だけで済むよう、先に作っておく
+#   - サービスの advanced_configuration の role_arn に渡す
 resource "aws_iam_role" "infrastructure" {
   name               = "${local.name_prefix}-ecs-infrastructure"
   assume_role_policy = data.aws_iam_policy_document.ecs_trust.json

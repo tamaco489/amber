@@ -84,7 +84,13 @@ module "ecs" {
   alb_security_group_id = module.alb[0].security_group_id
   alb_arn_suffix        = module.alb[0].arn_suffix
   target_group_arn      = module.alb[0].target_group_arns["blue"]
-  image                 = "${module.ecr_api.repository_url}@${data.aws_ecr_image.api_initial[0].image_digest}"
+
+  # green と、ECS が重みを書き換える本番 (443) とテスト用 (8443) のルール
+  alternate_target_group_arn   = module.alb[0].target_group_arns["green"]
+  production_listener_rule_arn = module.alb[0].listener_rule_arns["prod"]
+  test_listener_rule_arn       = module.alb[0].listener_rule_arns["test"]
+
+  image = "${module.ecr_api.repository_url}@${data.aws_ecr_image.api_initial[0].image_digest}"
 
   # タスクはインターフェース型エンドポイント経由でイメージを pull し、ログを出す
   # サービスはエンドポイントを参照していないため、エンドポイントができてからタスクを起動するよう、順序を明示する
