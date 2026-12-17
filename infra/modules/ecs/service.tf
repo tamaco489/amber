@@ -59,9 +59,10 @@ resource "aws_ecs_task_definition" "api" {
 # api のサービス
 #   - プライベートサブネットに置き、パブリック IP は付けない (イメージの pull とログは VPC エンドポイント経由)
 #   - タスクは AZ に分散させ、偏ったときは ECS が配置し直す (AZ のリバランス)
-#   - ローリング: 最小ヘルシー率 100% / 最大 200% (古いタスクを止める前に、同じ数の新しいタスクを起動する)
+#   - ブルー/グリーン: 新しい版のタスクを green に登録し、テスト用リスナー (8443) で確かめてから、本番 (443) の重みを切り替える
+#     最小ヘルシー率 100% / 最大 200% (古いタスクを止める前に、同じ数の新しいタスクを起動する)
 #   - ロールバック: タスクが起動できないとき (サーキットブレーカー) と、5xx が増えたとき (アラーム)
-#   - タスクは blue のターゲットグループに登録する (リスナーのルールは blue / green を 1 : 0 で転送している)
+#   - 最初のタスクは blue のターゲットグループに登録する (リスナーのルールは blue / green を 1 : 0 で転送している)
 resource "aws_ecs_service" "api" {
   name                              = "${local.name_prefix}-api"
   cluster                           = aws_ecs_cluster.this.id
@@ -87,6 +88,14 @@ resource "aws_ecs_service" "api" {
     target_group_arn = var.target_group_arn
     container_name   = "api"
     container_port   = var.container_port
+
+    # ブルー/グリーンで、ECS がタスクを登録するターゲットグループと、重みを書き換えるルール
+    advanced_configuration {
+      alternate_target_group_arn = var.alternate_target_group_arn
+      production_listener_rule   = var.production_listener_rule_arn
+      test_listener_rule         = var.test_listener_rule_arn
+      role_arn                   = aws_iam_role.infrastructure.arn
+    }
   }
 
   deployment_minimum_healthy_percent = 100
@@ -94,10 +103,11 @@ resource "aws_ecs_service" "api" {
 
   # ベイクタイム: 5xx のアラームが鳴るまでの遅れより長くする (provider の型は文字列)
   #   - ECS がアラームを見るのは、デプロイの途中とベイクの間だけ。終わったあとに鳴っても戻さない
-  #   - ローリングでは、古いタスクが draining に入ってから、新しい版にすべての要求が流れる
+  #   - ブルー/グリーンでは、すべての要求を新しい版 (green) に切り替えたあと、ベイクの間は古い版 (blue) を残す。この間に戻すと、すぐ blue に切り戻せる
   #   - アラームは、5xx の割合が閾値を超えた分から 3〜4 分遅れて鳴る (ALB のメトリクスの遅れと、1 分ごとの判定)
+  # DOC: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-type-blue-green.html
   deployment_configuration {
-    strategy             = "ROLLING"
+    strategy             = "BLUE_GREEN"
     bake_time_in_minutes = "5"
   }
 

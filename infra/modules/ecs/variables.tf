@@ -29,7 +29,22 @@ variable "alb_arn_suffix" {
 }
 
 variable "target_group_arn" {
-  description = "ARN of the target group that the service registers its tasks in for rolling deployments."
+  description = "ARN of the target group (blue) that the service registers its tasks in at first. In blue/green deployments, ECS switches between it and the alternate target group."
+  type        = string
+}
+
+variable "alternate_target_group_arn" {
+  description = "ARN of the target group (green) that ECS registers the tasks of the new revision in during blue/green deployments."
+  type        = string
+}
+
+variable "production_listener_rule_arn" {
+  description = "ARN of the forwarding rule of the production listener (443). ECS rewrites its weights to shift the traffic in blue/green deployments."
+  type        = string
+}
+
+variable "test_listener_rule_arn" {
+  description = "ARN of the forwarding rule of the test listener (8443). ECS routes it to the new revision before the switch in blue/green deployments."
   type        = string
 }
 
