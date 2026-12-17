@@ -83,10 +83,12 @@ module "ecs" {
   private_subnet_ids    = module.network.private_subnet_ids
   alb_security_group_id = module.alb[0].security_group_id
   alb_arn_suffix        = module.alb[0].arn_suffix
-  target_group_arn      = module.alb[0].target_group_arns["blue"]
 
-  # green と、ECS が重みを書き換える本番 (443) とテスト用 (8443) のルール
-  alternate_target_group_arn   = module.alb[0].target_group_arns["green"]
+  # ターゲットグループ: 新旧のタスクを登録する blue と green
+  primary_target_group_arn   = module.alb[0].target_group_arns["blue"]
+  alternate_target_group_arn = module.alb[0].target_group_arns["green"]
+
+  # リスナーのルール: ECS が、本番 (443) とテスト用 (8443) の重みを書き換える
   production_listener_rule_arn = module.alb[0].listener_rule_arns["prod"]
   test_listener_rule_arn       = module.alb[0].listener_rule_arns["test"]
 
