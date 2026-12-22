@@ -59,7 +59,7 @@ resource "aws_ecs_task_definition" "api" {
 # api のサービス
 #   - プライベートサブネットに置き、パブリック IP は付けない (イメージの pull とログは VPC エンドポイント経由)
 #   - タスクは AZ に分散させ、偏ったときは ECS が配置し直す (AZ のリバランス)
-#   - ブルー/グリーン: 新しい版のタスクを green に登録し、テスト用リスナー (8443) で確かめてから、本番 (443) の重みを切り替える
+#   - カナリア: 新しい版のタスクを green に登録し、本番 (443) の要求の一部だけを green に流して様子を見てから、すべてを切り替える
 #     最小ヘルシー率 100% / 最大 200% (古いタスクを止める前に、同じ数の新しいタスクを起動する)
 #   - ロールバック: タスクが起動できないとき (サーキットブレーカー) と、5xx が増えたとき (アラーム)
 #   - 最初のタスクは blue のターゲットグループに登録する (リスナーのルールは blue / green を 1 : 0 で転送している)
@@ -89,7 +89,7 @@ resource "aws_ecs_service" "api" {
     container_name   = "api"
     container_port   = var.container_port
 
-    # ブルー/グリーンで、ECS がタスクを登録するターゲットグループと、重みを書き換えるルール
+    # カナリアで、ECS がタスクを登録するターゲットグループと、重みを書き換えるルール
     advanced_configuration {
       alternate_target_group_arn = var.alternate_target_group_arn
       production_listener_rule   = var.production_listener_rule_arn
@@ -101,14 +101,21 @@ resource "aws_ecs_service" "api" {
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
 
-  # ベイクタイム: 5xx のアラームが鳴るまでの遅れより長くする (provider の型は文字列)
+  # カナリア: 要求の一部を新しい版 (green) に流し、様子見の時間のあとに、すべてを切り替える
+  #   - 割合は 10%。5xx のアラームの閾値は ALB 全体の 5% のため、新しい版がすべて 500 を返しても鳴るよう、5% より大きくする
+  #   - 様子見は 10 分。アラームは、5xx の割合が閾値を超えた分から 3〜4 分遅れて鳴る (ALB のメトリクスの遅れと、1 分ごとの判定)。一部に流している間に鳴るよう、それより長くする
+  # ベイクタイム: すべてを切り替えたあと、古い版 (blue) を残す時間 (provider の型は文字列)
   #   - ECS がアラームを見るのは、デプロイの途中とベイクの間だけ。終わったあとに鳴っても戻さない
-  #   - ブルー/グリーンでは、すべての要求を新しい版 (green) に切り替えたあと、ベイクの間は古い版 (blue) を残す。この間に戻すと、すぐ blue に切り戻せる
-  #   - アラームは、5xx の割合が閾値を超えた分から 3〜4 分遅れて鳴る (ALB のメトリクスの遅れと、1 分ごとの判定)
-  # DOC: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-type-blue-green.html
+  #   - この間に戻すと、すぐ blue に切り戻せる
+  # DOC: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/canary-deployment.html
   deployment_configuration {
-    strategy             = "BLUE_GREEN"
+    strategy             = "CANARY"
     bake_time_in_minutes = "5"
+
+    canary_configuration {
+      canary_percent              = 10
+      canary_bake_time_in_minutes = "10"
+    }
   }
 
   deployment_circuit_breaker {
