@@ -6,7 +6,10 @@ Notion の「検証用」DB のページに貼る図を、Excalidraw で作る�
 
 - `tmp/k6/images/<検証の短い名前>.excalidraw` に置く (例: `id9-shutdown.excalidraw`)。`tmp/` は Git の対象外
 - Excalidraw のネイティブ形式の JSON を、スクリプトで書き出す
-- PNG への変換と Notion への貼り付けは、ユーザーが行う。Excalidraw の MCP では PNG を作れないため、図のパスを伝えて頼む
+- PNG への変換と Notion への貼り付けは、Claude が行う
+  - Excalidraw の MCP では PNG を作れないため、公式ライブラリ (`@excalidraw/utils` の `exportScene`) を headless Chrome で動かして書き出す。手元では `excalidraw-png` スキル (ユーザーの共通の設定に置いたもの) を使う
+  - PNG は、図と同じディレクトリに同じ名前で置く
+  - 貼る前に PNG を目で見て、文字の重なり、はみ出し、欠けがないかを確かめる
 - 動きの図は、ページの「## シナリオ」の節 (「## 想定する場面」のあと) に貼る。結果の図は、結果の節の近くに貼る
 
 ## 図の形
@@ -26,6 +29,7 @@ Notion の「検証用」DB のページに貼る図を、Excalidraw で作る�
 ## 手で直したあと
 
 - ユーザーが図を手で直したあとは、作り直して上書きしない。そのファイルを差分で直す
+- PNG は、直したファイルから書き出し直す
 
 ## 文字
 
