@@ -43,6 +43,8 @@
       "Bash(git tag:*)",
       "Bash(rm -rf:*)",
       "Bash(gh *comments*)",
+      "Bash(gh pr list *reviews*)",
+      "Bash(gh pr list *Reviews*)",
       "Bash(gh pr view:*)",
       "Bash(gh issue view *-c*)",
       "Bash(gh api:*)",

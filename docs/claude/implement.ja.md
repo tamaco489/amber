@@ -168,6 +168,8 @@ PR のレビュー、draft の解除、マージは人が行います。
   - `git tag`
 - コメントとレビューの読み取り
   - `gh *comments*`
+  - `gh pr list *reviews*`
+  - `gh pr list *Reviews*`
   - `gh pr view`
   - `gh issue view *-c*`
   - `gh api`

@@ -180,6 +180,7 @@ PR の `Files changed` の行に付けるレビューのコメント (`pull_requ
 - コメントとレビューの読み取り
   - `gh *comments*`
   - `gh *review*`
+  - `gh *Reviews*`
   - `gh issue view *-c*`
   - `gh pr view *-c*`
 - GitHub の API: `gh api:*`
@@ -207,6 +208,7 @@ PR の `Files changed` の行に付けるレビューのコメント (`pull_requ
 - `fix` で素の git を塞ぐのは、素の `git push` では push の先を固定できないためです。規則はコマンドの文字列に当たり、ラッパーの呼び出しはパスで始まるので、素の git の禁止には当たりません
 - `Skill` を丸ごと禁止し、スキルの `allowed-tools` で許可が広がらないようにします。実装のスキル `implement-issue` も呼べません
 - `gh *comments*` は、`--comments` と `--json comments` と、API のコメントのパスを拾います。`-c` は `--comments` の短い書き方です
+- 規則は大文字と小文字を区別するため、`gh *review*` は `--json latestReviews` に当たりません。`gh *Reviews*` で塞ぎます
 - Bash の規則は、コマンドの文字列に当たるだけで、境界ではありません (`git -C . push` のような書き方は当たらない)。当たらない書き方は、default モードで拒否されます
 
 ### プロンプト
