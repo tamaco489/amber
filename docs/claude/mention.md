@@ -180,6 +180,7 @@ Both `read` and `fix` deny the following.
 - Reading comments and reviews
   - `gh *comments*`
   - `gh *review*`
+  - `gh *Reviews*`
   - `gh issue view *-c*`
   - `gh pr view *-c*`
 - The GitHub API: `gh api:*`
@@ -207,6 +208,7 @@ Reasons and caveats
 - `fix` blocks plain git because a plain `git push` cannot pin its target. Rules match the command text, and a wrapper call starts with its path, so the plain git denials do not match it
 - `Skill` is denied as a whole, so a skill's `allowed-tools` cannot widen what is allowed. The implementation skill `implement-issue` cannot be called either
 - `gh *comments*` catches `--comments`, `--json comments` and API paths for comments. `-c` is the short form of `--comments`
+- Rules are case-sensitive, so `gh *review*` does not match `--json latestReviews`. `gh *Reviews*` closes that gap
 - Bash rules only match the command text and are not a boundary (a form such as `git -C . push` does not match). Forms that match no rule are denied in default mode
 
 ### Prompt

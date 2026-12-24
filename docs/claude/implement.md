@@ -168,6 +168,8 @@ The following is denied.
   - `git tag`
 - Reading comments and reviews
   - `gh *comments*`
+  - `gh pr list *reviews*`
+  - `gh pr list *Reviews*`
   - `gh pr view`
   - `gh issue view *-c*`
   - `gh api`

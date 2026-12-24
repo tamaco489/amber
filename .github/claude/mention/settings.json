@@ -23,6 +23,7 @@
       "WebSearch",
       "Bash(gh *comments*)",
       "Bash(gh *review*)",
+      "Bash(gh *Reviews*)",
       "Bash(gh issue view *-c*)",
       "Bash(gh pr view *-c*)",
       "Bash(gh api:*)",
