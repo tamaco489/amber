@@ -31,14 +31,14 @@ Spec: [Amazon ECS service deployment state change events (AWS)](https://docs.aws
 
 For each deployment ID (`ecs-svc/...`), one parent post is created, and later notifications are replies in its thread.
 
-| Event                  | Reply in the thread                                       | Parent post                                                                                 |
-| ---------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| The first event        | (same as the rows below)                                  | Created (black, `Deploying`)                                                                |
-| Deployment started     | `Deploy started` (`Redeploy` when the same tag is re-run) | Fills in the version, actor, task definition, and run link                                  |
-| In progress            | `Deployment in progress` (yellow)                         | Unchanged                                                                                   |
-| In progress (rollback) | `Rollback started` (red)                                  | Unchanged (the event has the ID of the rollback target, whose parent has already completed) |
-| Completed              | `Deployment completed` (green)                            | Green, `Completed`. Adds the completion time and the `:white_check_mark:` reaction          |
-| Failed                 | `Deployment failed` (red)                                 | Red, `Failed`. Adds the `:x:` reaction                                                      |
+| Event                  | Reply in the thread                                                | Parent post                                                                                 |
+| ---------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| The first event        | (same as the rows below)                                           | Created (black, `Deploying`)                                                                |
+| Deployment started     | `Deploy started` (`Redeploy` when the same tag is re-run)          | Fills in the version, actor, task definition, and run link                                  |
+| In progress            | `Deployment in progress` (yellow)                                  | Unchanged                                                                                   |
+| In progress (rollback) | `Rollback started` (red; see "Rollbacks" below, it may be omitted) | Unchanged (the event has the ID of the rollback target, whose parent has already completed) |
+| Completed              | `Deployment completed` (green)                                     | Green, `Completed`. Adds the completion time and the `:white_check_mark:` reaction          |
+| Failed                 | `Deployment failed` (red)                                          | Red, `Failed`. Adds the `:x:` reaction                                                      |
 
 - The parent is created by whichever event arrives first. ECS sends the in-progress event at `update-service`, so it usually arrives before the started event. In that case the parent heading has no version until the started event arrives
 - The parent status only moves forward (a late in-progress event after completion does not bring it back to `Deploying`)
@@ -47,7 +47,7 @@ For each deployment ID (`ecs-svc/...`), one parent post is created, and later no
 
 ## Rollbacks
 
-When a deployment fails and ECS rolls back (circuit breaker), ECS does not create a new deployment. It resumes the original deployment of the rollback target (the previous version, for example `v8`). The rollback events (`SERVICE_DEPLOYMENT_IN_PROGRESS` with `rolling back` in `reason`, then `SERVICE_DEPLOYMENT_COMPLETED`) carry the deployment ID of the rollback target, not of the failed deployment. The rows above therefore post them in the thread of the rollback target.
+When a deployment fails and ECS rolls back (circuit breaker), ECS does not create a new deployment. It resumes the original deployment of the rollback target (the previous version, for example `v8`). The rollback events (`SERVICE_DEPLOYMENT_IN_PROGRESS` with `rolling back` in `reason`, then `SERVICE_DEPLOYMENT_COMPLETED`) carry the deployment ID of the rollback target, not of the failed deployment. When the rollback can be written on the failed deployment, nothing is replied in the thread of the rollback target (no `Rollback started` or `Deployment completed`), because it would read as if that version had just been deployed successfully.
 
 So that whoever sees the red `Failed to deploy` post can tell where production is now, the Lambda also writes to the thread and parent of the failed deployment. The events do not link the two deployments, so the Lambda looks it up in the ECS service deployments: the service deployment of the failed deployment has `rollback.serviceRevisionArn` (the rollback target) and moves through `ROLLBACK_IN_PROGRESS` to `ROLLBACK_SUCCESSFUL`.
 
@@ -59,6 +59,10 @@ So that whoever sees the red `Failed to deploy` post can tell where production i
 | Parent of the failed deployment | The rollback has finished | `Failed to deploy v9: ... (rolled back to v8)`, Status `Failed (rolled back to v8)`, plus `Rolled back at`             |
 | Parent of the rollback target   | The rollback has finished | Stays `Deployed v8` (green). Adds `Rollbacks to this version`: how many times it was rolled back to, and the last time |
 
+- In the following cases the failed deployment cannot be written to, so the reply goes to the thread of the rollback target as before, to keep the notification from disappearing
+  - The rollback cannot be looked up
+  - The parent of the failed deployment is missing
+  - The completion event only finds rollbacks that finished earlier (the finish time is more than 2 minutes away from the event time)
 - The version in the messages is the version of the rollback target's parent. If that parent is gone (TTL), the deployment ID is shown instead
 - The Lambda looks up the rollback on these events
   - Failed: the service deployment of the failed deployment (`ListServiceDeployments` and `DescribeServiceDeployments`). If `rollback` is not set yet, it writes nothing and leaves it to the next two events
