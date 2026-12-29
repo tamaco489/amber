@@ -19,6 +19,14 @@ func TestFromVersion(t *testing.T) {
 			version: "v10-fail-500",
 			want:    Fail500,
 		},
+		"-fail-partial で終われば Partial": {
+			version: "v19-fail-partial",
+			want:    Partial,
+		},
+		"末尾でなく途中に -fail-partial があれば Normal": {
+			version: "v19-fail-partial-2",
+			want:    Normal,
+		},
 		"末尾でなく途中に -fail-500 があれば Normal": {
 			version: "v10-fail-500-2",
 			want:    Normal,
