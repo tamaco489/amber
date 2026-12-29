@@ -11,7 +11,7 @@ The definitions are in `infra/modules/notification/`.
 
 1. ECS and `cd-backend` send deployment events, and CloudWatch sends alarm events, to the default event bus
 2. Five EventBridge rules (four for deployments and one for the alarm) pick them up and pass each event as is to the Lambda `prd-amber-notification` (asynchronous invocation)
-3. The Lambda calls Slack's `chat.postMessage` (parent and replies), `chat.update` (rewriting the parent), and `reactions.add` (reactions)
+3. The Lambda calls Slack's `chat.postMessage` (parent and replies), `chat.update` (rewriting the parent), `reactions.add` (reactions), and `chat.getPermalink` (links to posts)
 4. Failures go to the SQS dead-letter queue `prd-amber-notification-dlq` (both when a rule cannot deliver to the Lambda and when the Lambda still fails after its retries)
 
 ## What is notified
@@ -73,19 +73,20 @@ So that whoever sees the red `Failed to deploy` post can tell where production i
 
 When the state of the 5xx rate alarm `prd-amber-api-target-5xx` (`modules/ecs`) changes, the Lambda posts to the alert channel `#amber-prd-alert`. The same Lambda as the deployment notifications receives the event, and its entry point routes it to the alarm flow by the event's `source` and `detail-type`.
 
-| State change                     | Where            | What                                                                                                                                              |
-| -------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Went into ALARM (from any state) | Parent post      | `:rotating_light: Alarm: prd-amber-api-target-5xx` (red). Status `ALARM`, the time it went into ALARM, the reason, and a link to the alarm page   |
-| Went back from ALARM to OK       | Parent's thread  | `:white_check_mark: Back to OK: prd-amber-api-target-5xx` (green). `ALARM → OK`, the reason and the time it went back to OK                       |
-| Went back from ALARM to OK       | Parent rewritten | `:white_check_mark: Alarm resolved: prd-amber-api-target-5xx` (green). Status `OK (resolved)`, adds `Resolved at` (keeps the reason of the ALARM) |
+| State change                     | Where      | What                                                                                                                                                                                                                   |
+| -------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Went into ALARM (from any state) | New post   | `:rotating_light: Alarm: prd-amber-api-target-5xx` (red). Status `ALARM`, the time it went into ALARM, the reason, and a link to the alarm page                                                                        |
+| Went back from ALARM to OK       | New post   | `:white_check_mark: Back to OK: prd-amber-api-target-5xx` (green). `ALARM → OK`, how long it was in ALARM (`Duration`), the reason and the time it went back to OK, and a link to the ALARM post (`chat.getPermalink`) |
+| Went back from ALARM to OK       | ALARM post | Not rewritten; it stays red. The `:white_check_mark:` reaction is added to show that it is resolved                                                                                                                    |
 
 - Only going into ALARM and going back from ALARM to OK are delivered. Transitions to and from missing data (`INSUFFICIENT_DATA`, for example right after recreating the alarm with `enable_runtime = true`) are dropped by the rule (and the Lambda does not notify them either)
 - Alarms created by auto scaling (`TargetTracking-...`) are not included, because their AlarmLow stays in ALARM normally
-- An alarm has no person who started it, so the parent post, the OK reply, and the rewritten parent mention everyone in the map (`/prd-amber/notification/slack-user-ids`). If the map is empty or cannot be read, the notifications are posted without mentions
-- The `ts` of the ALARM parent is kept in the same DynamoDB table as the deployments, one per alarm name (`pk = alarm#<alarm name>`). A new ALARM posts a new parent and replaces it
-- The done markers for the steps (posting the parent, replying OK, rewriting the parent) use the same mechanism as the deployments. Even if a retry delivers the same event again, the same post is not made twice
+- An alarm has no person who started it, so both the ALARM post and the OK post mention everyone in the map (`/prd-amber/notification/slack-user-ids`). If the map is empty or cannot be read, the notifications are posted without mentions
+- The `ts` of the ALARM post is kept in the same DynamoDB table as the deployments, one per alarm name (`pk = alarm#<alarm name>`). A new ALARM replaces it with the `ts` of the new post
+- The done markers for the steps (the ALARM post, the OK post, saving the resolved mark, the reaction) use the same mechanism as the deployments. Even if a retry delivers the same event again, the same post is not made twice
 - If no unresolved ALARM parent exists when OK arrives (the ALARM notification was lost, or the item expired after 3 days by TTL), nothing is posted; the function logs `skip ok; no open alarm parent` and finishes
-- If another ALARM arrives before the previous one is resolved (for example ALARM → missing data → ALARM), a new parent is created. The previous parent stays red
+- If another ALARM arrives before the previous one is resolved (for example ALARM → missing data → ALARM), a new post is made. The previous post gets no reaction
+- If the link to the ALARM post cannot be obtained, the OK post is made with the link shown as `none`, and the function logs `failed to get permalink`
 - If the function's environment variable `SLACK_ALERT_CHANNEL_ID` is not set, alarm events are logged and skipped (deployment notifications keep working)
 
 Spec: [Alarm events and EventBridge (AWS)](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch-and-eventbridge.html)
