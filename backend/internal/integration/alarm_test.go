@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -12,7 +13,7 @@ import (
 	"github.com/tamaco489/amber/backend/internal/slack"
 )
 
-// TestNotifyAlarm は、アラームの生のイベント (ALARM → OK) を順に渡し、Slack に届く親、返信、親の書き換えの本文を確かめる
+// TestNotifyAlarm は、アラームの生のイベント (ALARM → OK) を順に渡し、Slack に届くALARM と OK の 2 件の投稿とスタンプを確かめる
 func TestNotifyAlarm(t *testing.T) {
 	ids, err := slack.ParseUserIDs(`{"tamaco489": "U0TEST", "someone": "U0OTHER"}`)
 	if err != nil {
@@ -44,8 +45,8 @@ func TestNotifyAlarm(t *testing.T) {
 
 	// ALARM の親 (赤)
 	parents := fs.parents()
-	if len(parents) != 1 {
-		t.Fatalf("parents = %d, want 1", len(parents))
+	if len(parents) != 2 {
+		t.Fatalf("parents = %d, want 2", len(parents))
 	}
 	parent := parents[0]
 	assertAlarmMessage(t, parent, mentions+"*:rotating_light: Alarm: prd-amber-api-target-5xx*", slack.ColorDanger, []string{
@@ -59,31 +60,30 @@ func TestNotifyAlarm(t *testing.T) {
 		t.Errorf("parent channel = %q, want %q", parent.Channel, testAlertChannel)
 	}
 
-	// OK の返信 (緑)
-	replies := fs.thread(testParentTS)
-	if len(replies) != 1 {
-		t.Fatalf("replies = %d, want 1", len(replies))
+	// OK の投稿 (緑)。ALARM の投稿とは別の投稿で、返信にしない
+	if len(fs.replies()) != 0 {
+		t.Errorf("replies = %d, want 0", len(fs.replies()))
 	}
-	assertAlarmMessage(t, replies[0], mentions+"*:white_check_mark: Back to OK: prd-amber-api-target-5xx*", slack.ColorSuccess, []string{
+	ok := parents[1]
+	assertAlarmMessage(t, ok, mentions+"*:white_check_mark: Back to OK: prd-amber-api-target-5xx*", slack.ColorSuccess, []string{
 		"*State*\nALARM → OK",
+		"*Duration*\n5m0s",
 		"*Reason*\n" + mrkdwn(testOKReason),
+		"<https://example.slack.com/archives/" + testAlertChannel + "/p" + testParentTS + "|ALARM post>",
 		"2026-11-23 11:17:30 (JST)",
 	})
+	if ok.Channel != testAlertChannel {
+		t.Errorf("ok channel = %q, want %q", ok.Channel, testAlertChannel)
+	}
 
-	// 親の書き換え (緑の「解消した」)
-	if len(fs.updates) != 1 {
-		t.Fatalf("updates = %d, want 1", len(fs.updates))
+	// ALARM の投稿は書き換えず、スタンプを付ける
+	if len(fs.updates) != 0 {
+		t.Errorf("updates = %d, want 0", len(fs.updates))
 	}
-	update := fs.updates[0]
-	if update.TS != testParentTS {
-		t.Errorf("update ts = %q, want %q", update.TS, testParentTS)
+	want := []reaction{{channel: testAlertChannel, ts: testParentTS, name: "white_check_mark"}}
+	if !slices.Equal(fs.reactions, want) {
+		t.Errorf("reactions = %+v, want %+v", fs.reactions, want)
 	}
-	assertAlarmMessage(t, update, mentions+"*:white_check_mark: Alarm resolved: prd-amber-api-target-5xx*", slack.ColorSuccess, []string{
-		"*Status*\nOK (resolved)",
-		"*Alarmed at*\n2026-11-23 11:12:30 (JST)",
-		"*Resolved at*\n2026-11-23 11:17:30 (JST)",
-		"*Reason*\n" + mrkdwn(testAlarmReason),
-	})
 
 	// デプロイのチャンネルには投稿しない
 	for _, m := range fs.posts {

@@ -27,6 +27,17 @@ func TestClientCall(t *testing.T) {
 				return err
 			},
 		},
+		"リンクを引くと permalink を返す (JSON の本文は送らない)": {
+			status: http.StatusOK,
+			body:   `{"ok":true,"permalink":"https://example.slack.com/archives/C1/p1"}`,
+			call: func(t *testing.T, c *Client) error {
+				link, err := c.GetPermalink(t.Context(), "C1", "1")
+				if err == nil && link != "https://example.slack.com/archives/C1/p1" {
+					t.Errorf("permalink = %q", link)
+				}
+				return err
+			},
+		},
 		"ok: false はエラーにする": {
 			status: http.StatusOK,
 			body:   `{"ok":false,"error":"channel_not_found"}`,
@@ -75,20 +86,32 @@ func TestClientCall(t *testing.T) {
 }
 
 // newTestClient は、決めた status と body を返すテストサーバーに向けたクライアントを作る
-//   - リクエストに、ボットトークンと JSON の本文が付いていることも確かめる
+//   - リクエストに、ボットトークンと、POST なら JSON の本文、GET ならクエリの引数が付いていることも確かめる
 func newTestClient(t *testing.T, status int, body string) *Client {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("Authorization"); got != "Bearer xoxb-test" {
 			t.Errorf("Authorization = %q, want Bearer xoxb-test", got)
 		}
-		var payload map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-			t.Errorf("request body is not json: %v", err)
-		}
+		assertRequest(t, r)
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(srv.Close)
 	return NewClient("xoxb-test").WithBaseURL(srv.URL + "/")
+}
+
+// assertRequest は、引数の渡し方を確かめる
+func assertRequest(t *testing.T, r *http.Request) {
+	t.Helper()
+	if r.Method == http.MethodGet {
+		if r.URL.Query().Get("channel") == "" || r.URL.Query().Get("message_ts") == "" {
+			t.Errorf("query = %q, want channel and message_ts", r.URL.RawQuery)
+		}
+		return
+	}
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		t.Errorf("request body is not json: %v", err)
+	}
 }

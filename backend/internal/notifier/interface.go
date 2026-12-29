@@ -18,6 +18,9 @@ type Slack interface {
 	// UpdateMessage は、投稿を書き換える
 	UpdateMessage(ctx context.Context, msg slack.Message) error
 
+	// GetPermalink は、投稿へのリンクの URL を返す
+	GetPermalink(ctx context.Context, channel, ts string) (string, error)
+
 	// AddReaction は、投稿にスタンプを付ける
 	AddReaction(ctx context.Context, channel, ts, name string) error
 }

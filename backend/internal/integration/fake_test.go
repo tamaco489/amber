@@ -69,6 +69,15 @@ func (f *fakeSlack) UpdateMessage(_ context.Context, msg slack.Message) error {
 	return nil
 }
 
+func (f *fakeSlack) GetPermalink(_ context.Context, channel, ts string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.fail("chat.getPermalink"); err != nil {
+		return "", err
+	}
+	return "https://example.slack.com/archives/" + channel + "/p" + ts, nil
+}
+
 func (f *fakeSlack) AddReaction(_ context.Context, channel, ts, name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
