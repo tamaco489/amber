@@ -83,8 +83,19 @@ func (n *Notifier) handleDeployment(ctx context.Context, raw events.CloudWatchEv
 	}
 
 	// 2. スレッドへの返信
-	if err := n.reply(ctx, ev, parent); err != nil {
+	// 戻しと完了のイベントは、先に戻しを引き、失敗したデプロイの側に書けるなら、戻し先のスレッドには返信しない
+	var rbs []*deploy.Rollback
+	if ev.Kind != deploy.KindFailed {
+		rbs = n.lookupRollbacks(ctx, ev)
+	}
+	onFailed, err := n.notedOnFailed(ctx, ev, rbs)
+	if err != nil {
 		return err
+	}
+	if !onFailed {
+		if err := n.reply(ctx, ev, parent); err != nil {
+			return err
+		}
 	}
 
 	// 3. 親の書き換え
@@ -98,8 +109,17 @@ func (n *Notifier) handleDeployment(ctx context.Context, raw events.CloudWatchEv
 	}
 
 	// 5. 戻し (失敗したデプロイのスレッドと親に、戻し先と戻り終わったことを書く)
-	if err := n.followRollback(ctx, ev); err != nil {
+	// 失敗のイベントは、戻し始めていることが多くなるよう、返信のあとで引く
+	if ev.Kind == deploy.KindFailed {
+		rbs = n.lookupRollbacks(ctx, ev)
+	}
+	if err := n.followRollback(ctx, ev, rbs); err != nil {
 		return err
+	}
+	if onFailed {
+		if err := n.skipReply(ctx, ev); err != nil {
+			return err
+		}
 	}
 
 	log.InfoContext(ctx, "handled event", "parent_ts", parent.TS, "parent_created", created)
