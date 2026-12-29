@@ -197,7 +197,7 @@ func TestNotifyRollback(t *testing.T) {
 				t.Errorf("v9 replies:\n%s\nwant:\n%s", strings.Join(replies, "\n"), strings.Join(tt.wantV9Replies, "\n"))
 			}
 
-			// 戻し先 (v8) のスレッドには、戻しと戻り終わったことの返信が増えない
+			// 戻し先 (前のバージョン) のスレッドには、戻しと戻り終わったことの返信が増えない
 			wantV8Replies := []string{
 				":rocket: Deploy started: v8",
 				":hourglass_flowing_sand: Deployment in progress: prd-amber-api",
