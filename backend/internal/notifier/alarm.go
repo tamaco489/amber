@@ -15,19 +15,23 @@ import (
 
 // アラームの通知
 //
-// ALARM になったら、アラートのチャンネルに親を投稿する (赤)。OK に戻ったら、その親のスレッドに返信し (緑)、親を「解消した」の形に書き換える。
-// アラームには起動した人がいないため、親の投稿・書き換えと OK の返信で、対応表にいる全員にメンションする。
+// ALARM になったら、アラートのチャンネルに投稿する (赤)。OK に戻ったら、その投稿は赤のまま残してスタンプを付け、別の新しい投稿を出す (緑)。
+// アラームには起動した人がいないため、どちらの投稿でも、対応表にいる全員にメンションする。
 //
-//   - 親は、アラームの名前ごとに 1 つだけテーブルに残す。新しい ALARM が届くと、新しい親を投稿して置き換える
-//     (解消しないまま次の ALARM が届いたとき (ALARM → データ不足 → ALARM など) は、前の親は赤のまま残る)
+//   - ALARM の投稿 (親) は、アラームの名前ごとに 1 つだけテーブルに残す。新しい ALARM が届くと、新しい親を投稿して置き換える
+//     (解消しないまま次の ALARM が届いたとき (ALARM → データ不足 → ALARM など) は、前の投稿にはスタンプが付かない)
 //   - OK が届いたときに、解消していない親が無ければ (ALARM の通知が落ちた、TTL で消えたなど)、投稿せずにログに残して終える
-//   - 手順の印は、デプロイと同じ仕組み (step.go) を使い、キーはイベント ID で作る (<イベント ID>#alarm-parent、<イベント ID>#alarm-reply)
+//   - 手順の印は、デプロイと同じ仕組み (step.go) を使い、キーはイベント ID で作る (<イベント ID>#alarm-ok など)
 
 // アラームの手順の名前 (手順の印のキーの末尾)
 const (
-	stepAlarmParent = "alarm-parent" // ALARM: 親を投稿する / OK: 親を解消した形に書き換える
-	stepAlarmReply  = "alarm-reply"  // OK: 親のスレッドに、OK に戻ったことを返信する
+	stepAlarmParent   = "alarm-parent"   // ALARM: 親を投稿する / OK: 親に解消した印を残す
+	stepAlarmOK       = "alarm-ok"       // OK: OK に戻ったことを投稿する
+	stepAlarmReaction = "alarm-reaction" // OK: 親にスタンプを付ける
 )
+
+// OK に戻ったとき、ALARM の投稿に付けるスタンプ
+const alarmResolvedReaction = "white_check_mark"
 
 // handleAlarm は、アラームの状態の変化のイベントを処理する
 func (n *Notifier) handleAlarm(ctx context.Context, raw events.CloudWatchEvent) error {
@@ -66,12 +70,6 @@ func alarmStepKey(ev *alarm.Event, step string) string {
 	return ev.ID + "#" + step
 }
 
-// alarmMessage は、全員へのメンションを付けた、ALARM の親の本文を組み立てる (chat.postMessage と chat.update の両方で使う)
-//   - chat.update は本文をまるごと置き換えるため、書き換えるときもメンションを付け直す (付けないと、メンションが消える)
-func (n *Notifier) alarmMessage(p *alarm.Parent) slack.Message {
-	return slack.WithMentions(slack.AlarmParentMessage(p), n.UserIDs.All())
-}
-
 // openAlarm は、ALARM の親を投稿し、テーブルに残す
 //   - 印を付けられた呼び出しだけが投稿する (同じイベントの再試行で、親が 2 つできないようにする)
 //   - 投稿したあと、テーブルに残す前に止まったときは、印を外さない。印の期限が切れてからの再試行で、親がもう 1 つ付きうる (デプロイの親と同じ)
@@ -89,7 +87,7 @@ func (n *Notifier) openAlarm(ctx context.Context, ev *alarm.Event) error {
 	}
 
 	p := alarm.NewParent(ev, n.AlertChannel)
-	ts, err := n.Slack.PostMessage(ctx, n.alarmMessage(p))
+	ts, err := n.Slack.PostMessage(ctx, slack.WithMentions(slack.AlarmParentMessage(p), n.UserIDs.All()))
 	if err != nil {
 		n.release(ctx, key)
 		return fmt.Errorf("%s: %w", key, err)
@@ -102,9 +100,9 @@ func (n *Notifier) openAlarm(ctx context.Context, ev *alarm.Event) error {
 	return n.Store.Done(ctx, key, n.now())
 }
 
-// resolveAlarm は、ALARM の親のスレッドに OK に戻ったことを返信し、親を「解消した」の形に書き換える
+// resolveAlarm は、OK に戻ったことを投稿し、ALARM の親にスタンプを付ける。親の本文は書き換えない
 //   - 解消していない親が無ければ、ログに残して終える
-//   - 書き換えは、テーブルに残してから chat.update を呼ぶ。chat.update の前に止まっても、再試行で、このイベントが解消した親として書き換えをやり直す (alarm.Parent.OpenFor)
+//   - 解消した印を残したあとに止まっても、再試行で、このイベントが解消した親としてスタンプをやり直す (alarm.Parent.OpenFor)
 func (n *Notifier) resolveAlarm(ctx context.Context, ev *alarm.Event) error {
 	p, err := n.Store.GetAlarm(ctx, ev.Name)
 	if err != nil {
@@ -115,20 +113,35 @@ func (n *Notifier) resolveAlarm(ctx context.Context, ev *alarm.Event) error {
 		return nil
 	}
 
-	err = n.step(ctx, alarmStepKey(ev, stepAlarmReply), func() error {
-		_, err := n.Slack.PostMessage(ctx, slack.WithMentions(slack.AlarmOKReply(ev, p), n.UserIDs.All()))
+	err = n.step(ctx, alarmStepKey(ev, stepAlarmOK), func() error {
+		msg := slack.AlarmOKMessage(ev, p, n.alarmPermalink(ctx, p))
+		_, err := n.Slack.PostMessage(ctx, slack.WithMentions(msg, n.UserIDs.All()))
 		return err
 	})
 	if err != nil {
 		return err
 	}
 
-	return n.step(ctx, alarmStepKey(ev, stepAlarmParent), func() error {
+	err = n.step(ctx, alarmStepKey(ev, stepAlarmParent), func() error {
 		next := *p
 		next.Resolve(ev)
-		if err := n.Store.PutAlarm(ctx, &next, n.now()); err != nil {
-			return err
-		}
-		return n.Slack.UpdateMessage(ctx, n.alarmMessage(&next))
+		return n.Store.PutAlarm(ctx, &next, n.now())
 	})
+	if err != nil {
+		return err
+	}
+
+	return n.step(ctx, alarmStepKey(ev, stepAlarmReaction), func() error {
+		return n.Slack.AddReaction(ctx, p.Channel, p.TS, alarmResolvedReaction)
+	})
+}
+
+// alarmPermalink は、ALARM の投稿のリンクを返す。引けなければ、ログに残して空を返す (OK の通知は止めない)
+func (n *Notifier) alarmPermalink(ctx context.Context, p *alarm.Parent) string {
+	link, err := n.Slack.GetPermalink(ctx, p.Channel, p.TS)
+	if err != nil {
+		slog.WarnContext(ctx, "failed to get permalink", "alarm", p.Name, "ts", p.TS, "error", err)
+		return ""
+	}
+	return link
 }

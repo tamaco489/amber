@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -40,10 +41,9 @@ func (c *Client) WithBaseURL(baseURL string) *Client {
 	return &cc
 }
 
-// call は、Web API を JSON で呼び、ok: false をエラーにする
+// call は、Web API を JSON の本文の POST で呼び、ok: false をエラーにする
 //
 // DOC: https://docs.slack.dev/apis/web-api/
-// DOC: https://docs.slack.dev/apis/web-api/rate-limits
 func (c *Client) call(ctx context.Context, method string, body, out any) error {
 	payload, err := json.Marshal(body)
 	if err != nil {
@@ -55,6 +55,25 @@ func (c *Client) call(ctx context.Context, method string, body, out any) error {
 		return fmt.Errorf("slack %s: build request: %w", method, err)
 	}
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	return c.do(req, method, out)
+}
+
+// get は、Web API をクエリの引数の GET で呼び、ok: false をエラーにする
+//   - JSON の本文を受け付けないメソッドに使う
+//
+// DOC: https://docs.slack.dev/apis/web-api/
+func (c *Client) get(ctx context.Context, method string, params url.Values, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+method+"?"+params.Encode(), nil)
+	if err != nil {
+		return fmt.Errorf("slack %s: build request: %w", method, err)
+	}
+	return c.do(req, method, out)
+}
+
+// do は、ボットトークンを付けてリクエストを送り、応答を読む
+//
+// DOC: https://docs.slack.dev/apis/web-api/rate-limits
+func (c *Client) do(req *http.Request, method string, out any) error {
 	req.Header.Set("Authorization", "Bearer "+c.token)
 
 	resp, err := c.httpClient.Do(req)

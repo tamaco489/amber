@@ -11,7 +11,7 @@ EventBridge のルールがイベントを拾い、通知の Lambda (`backend/cm
 
 1. ECS と `cd-backend` がデプロイのイベントを、CloudWatch がアラームのイベントを、default のイベントバスに送る
 2. EventBridge のルール (デプロイの 4 本と、アラームの 1 本) が拾い、イベントをそのまま Lambda `prd-amber-notification` に渡す (非同期の呼び出し)
-3. Lambda が、Slack の `chat.postMessage` (親と返信)、`chat.update` (親の書き換え)、`reactions.add` (スタンプ) を呼ぶ
+3. Lambda が、Slack の `chat.postMessage` (親と返信)、`chat.update` (親の書き換え)、`reactions.add` (スタンプ)、`chat.getPermalink` (投稿へのリンク) を呼ぶ
 4. 失敗したものは、SQS の DLQ (デッドレターキュー) `prd-amber-notification-dlq` に入る (ルールが Lambda に届けられなかったときと、Lambda が再試行しても失敗したときの両方)
 
 ## 通知する内容
@@ -73,19 +73,20 @@ EventBridge のルールがイベントを拾い、通知の Lambda (`backend/cm
 
 5xx の割合のアラーム `prd-amber-api-target-5xx` (`modules/ecs`) の状態が変わったら、アラート用のチャンネル `#amber-prd-alert` に投稿します。デプロイの通知と同じ Lambda が受け、入口でイベントの `source` と `detail-type` を見て、アラームの流れに分けます。
 
-| 届いた状態の変化                    | 書く場所     | 書くこと                                                                                                                                       |
-| ----------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| ALARM になった (前の状態は問わない) | 親の投稿     | `:rotating_light: Alarm: prd-amber-api-target-5xx` (赤)。Status は `ALARM`、ALARM になった時刻、理由、アラームのページのリンク                 |
-| ALARM から OK に戻った              | 親のスレッド | `:white_check_mark: Back to OK: prd-amber-api-target-5xx` (緑)。`ALARM → OK`、OK に戻った理由と時刻                                            |
-| ALARM から OK に戻った              | 親の書き換え | `:white_check_mark: Alarm resolved: prd-amber-api-target-5xx` (緑)。Status は `OK (resolved)`。`Resolved at` を足す (ALARM になった理由は残す) |
+| 届いた状態の変化                    | 書く場所     | 書くこと                                                                                                                                                                                  |
+| ----------------------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ALARM になった (前の状態は問わない) | 新しい投稿   | `:rotating_light: Alarm: prd-amber-api-target-5xx` (赤)。Status は `ALARM`、ALARM になった時刻、理由、アラームのページのリンク                                                            |
+| ALARM から OK に戻った              | 新しい投稿   | `:white_check_mark: Back to OK: prd-amber-api-target-5xx` (緑)。`ALARM → OK`、鳴っていた時間 (`Duration`)、OK に戻った理由と時刻、ALARM の投稿へのリンク (`chat.getPermalink` で引きます) |
+| ALARM から OK に戻った              | ALARM の投稿 | 書き換えず、赤のまま残します。解消したことを示すスタンプ `:white_check_mark:` を付けます                                                                                                  |
 
 - 届けるのは、ALARM になったときと、ALARM から OK に戻ったときだけです。データ不足 (`INSUFFICIENT_DATA`) との行き来 (`enable_runtime = true` で作り直した直後など) は、ルールで落とします (Lambda も通知しません)
 - オートスケーリングが作るアラーム (`TargetTracking-...`) は対象にしません。AlarmLow は、ふだんから ALARM のままのためです
-- アラームには起動した人がいないため、親の投稿、OK の返信、親の書き換えのすべてで、対応表 (`/prd-amber/notification/slack-user-ids`) にいる全員にメンションします。対応表が空か読めなければ、メンションせずに通知します
-- ALARM の親の `ts` は、デプロイと同じ DynamoDB のテーブルに、アラームの名前ごとに 1 つ残します (`pk = alarm#<アラームの名前>`)。新しい ALARM が届くと、新しい親を投稿して置き換えます
-- 手順 (親の投稿、OK の返信、親の書き換え) の済んだ印も、デプロイと同じ仕組みで残します。再試行で同じイベントが届いても、同じ投稿は 2 回付きません
+- アラームには起動した人がいないため、ALARM と OK の両方の投稿で、対応表 (`/prd-amber/notification/slack-user-ids`) にいる全員にメンションします。対応表が空か読めなければ、メンションせずに通知します
+- ALARM の投稿の `ts` は、デプロイと同じ DynamoDB のテーブルに、アラームの名前ごとに 1 つ残します (`pk = alarm#<アラームの名前>`)。新しい ALARM が届くと、新しい ALARM の投稿の `ts` に置き換えます
+- 手順 (ALARM の投稿、OK の投稿、解消した印の保存、スタンプ) の済んだ印も、デプロイと同じ仕組みで残します。再試行で同じイベントが届いても、同じ投稿は 2 回付きません
 - OK が届いたときに、解消していない ALARM の親が無ければ (ALARM の通知が落ちた、3 日の TTL で消えたなど)、投稿せずに、関数のログに `skip ok; no open alarm parent` を出して終えます
-- 解消しないまま次の ALARM が届いたとき (ALARM → データ不足 → ALARM など) は、新しい親を作ります。前の親は赤のまま残ります
+- 解消しないまま次の ALARM が届いたとき (ALARM → データ不足 → ALARM など) は、新しい投稿を出します。前の投稿にはスタンプが付きません
+- ALARM の投稿へのリンクを引けないときは、リンクを `none` にして OK を投稿し、ログに `failed to get permalink` を出します
 - 関数の環境変数 `SLACK_ALERT_CHANNEL_ID` が無いときは、アラームのイベントをログに残して飛ばします (デプロイの通知は止めません)
 
 仕様: [Alarm events and EventBridge (AWS 公式)](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch-and-eventbridge.html)

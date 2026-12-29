@@ -117,9 +117,9 @@ const (
 	testAlarmURL     = "https://ap-northeast-1.console.aws.amazon.com/cloudwatch/home?region=ap-northeast-1#alarmsV2:alarm/prd-amber-api-target-5xx"
 )
 
-// alarmParent は、ALARM の親の投稿の値。resolved なら、OK に戻った形にする
-func alarmParent(resolved bool) *alarm.Parent {
-	p := &alarm.Parent{
+// alarmParent は、ALARM の親の投稿の値
+func alarmParent() *alarm.Parent {
+	return &alarm.Parent{
 		Name:      testAlarmName,
 		TS:        testParentTS,
 		Channel:   testAlertChannel,
@@ -127,11 +127,6 @@ func alarmParent(resolved bool) *alarm.Parent {
 		Reason:    testAlarmReason,
 		AlarmedAt: testTime,
 	}
-	if resolved {
-		p.ResolvedAt = testTime.Add(5 * time.Minute)
-		p.ResolvedBy = "ev-ok"
-	}
-	return p
 }
 
 // assertMessage は、見出し、帯の色、本文を確かめる。空の値と nil は確かめない
