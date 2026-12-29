@@ -16,10 +16,21 @@ var reactions = map[deploy.Kind]string{
 // reply は、イベントをスレッドに返信する
 func (n *Notifier) reply(ctx context.Context, ev *deploy.Event, parent *deploy.Parent) error {
 	msg := slack.WithMention(slack.ReplyMessage(ev, parent.Channel, parent.TS), n.replyMention(ev, parent))
-	return n.step(ctx, ev.ID+"#reply", func() error {
+	return n.step(ctx, replyStepKey(ev), func() error {
 		_, err := n.Slack.PostMessage(ctx, msg)
 		return err
 	})
+}
+
+// skipReply は、返信しないと決めたイベントの返信の手順を、済みにする
+//   - 同じイベントがもう一度届き、そのとき戻しを引けなくても、返信が増えないようにする
+func (n *Notifier) skipReply(ctx context.Context, ev *deploy.Event) error {
+	return n.step(ctx, replyStepKey(ev), func() error { return nil })
+}
+
+// replyStepKey は、返信の手順の印のキー
+func replyStepKey(ev *deploy.Event) string {
+	return ev.ID + "#reply"
 }
 
 // rewriteParent は、イベントを親に反映して書き換える

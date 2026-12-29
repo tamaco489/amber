@@ -47,7 +47,7 @@ func rollbackParents() *fakeStore {
 	return st
 }
 
-// TestHandleRollback は、戻しの流れ (F のスレッドへの返信の数、F と T の親) を確かめる
+// TestHandleRollback は、戻しの流れ (F と T のスレッドへの返信の数、F と T の親) を確かめる
 //   - 届く順の入れ替わりと、再試行での重複で、結果が変わらないことを確かめる
 func TestHandleRollback(t *testing.T) {
 	// rollbackCall は、1 回の呼び出しと、そのときの ECS の様子
@@ -63,6 +63,7 @@ func TestHandleRollback(t *testing.T) {
 	tests := map[string]struct {
 		calls             []rollbackCall
 		wantFailedReplies int  // F のスレッドへの返信の数 (失敗の返信を含む)
+		wantTargetReplies int  // T のスレッドへの返信の数
 		wantRolledBack    bool // F の親が戻り終わったか
 	}{
 		"失敗 → 戻し → 完了の順に届く": {
@@ -136,19 +137,43 @@ func TestHandleRollback(t *testing.T) {
 			},
 			wantFailedReplies: 2,
 		},
+		"戻しのイベントで引けず、完了で引けたら、戻しの返信だけが T に残る": {
+			calls: []rollbackCall{
+				{ev: evFailed},
+				{ev: evTargetRollback},
+				{ev: evTargetCompleted, to: done},
+			},
+			wantFailedReplies: 3,
+			wantTargetReplies: 1,
+			wantRolledBack:    true,
+		},
+		"返信を止めたイベントが、戻しを引けないときに再配送されても、返信は増えない": {
+			calls: []rollbackCall{
+				{ev: evFailed, from: rbInProgress},
+				{ev: evTargetRollback, to: inProgress},
+				{ev: evTargetRollback},
+				{ev: evTargetCompleted, to: done},
+				{ev: evTargetCompleted},
+			},
+			wantFailedReplies: 3,
+			wantRolledBack:    true,
+		},
 		"戻しのイベントでは、前に戻り終わった戻しを書かない": {
 			calls: []rollbackCall{
 				{ev: evFailed},
 				{ev: evTargetRollback, to: done},
 			},
 			wantFailedReplies: 1,
+			wantTargetReplies: 1,
 		},
-		"戻しを引けなくても、通知は続ける": {
+		"戻しを引けなければ、T のスレッドに返信する": {
 			calls: []rollbackCall{
 				{ev: evFailed},
+				{ev: evTargetRollback},
 				{ev: evTargetCompleted},
 			},
 			wantFailedReplies: 1,
+			wantTargetReplies: 2,
 		},
 	}
 
@@ -168,6 +193,9 @@ func TestHandleRollback(t *testing.T) {
 
 			if got := len(fs.thread(failedTS)); got != tt.wantFailedReplies {
 				t.Errorf("replies in the failed thread = %d, want %d", got, tt.wantFailedReplies)
+			}
+			if got := len(fs.thread(targetTS)); got != tt.wantTargetReplies {
+				t.Errorf("replies in the target thread = %d, want %d", got, tt.wantTargetReplies)
 			}
 			failed := st.parents[testDeployment]
 			if failed.Status != deploy.StatusFailed && tt.wantRolledBack {
@@ -258,7 +286,7 @@ func TestHandleRollbackRetry(t *testing.T) {
 	assertRollbacksFrom(t, st, true)
 }
 
-// TestHandleRollbackWithoutFailedParent は、F の親が無ければ、戻しを書かないことを確かめる
+// TestHandleRollbackWithoutFailedParent は、F の親が無ければ、戻しを書かず、T のスレッドに返信することを確かめる
 func TestHandleRollbackWithoutFailedParent(t *testing.T) {
 	fs := &fakeSlack{}
 	st := rollbackParents()
@@ -275,6 +303,22 @@ func TestHandleRollbackWithoutFailedParent(t *testing.T) {
 		t.Errorf("replies = %d, want 1", got)
 	}
 	assertRollbacksFrom(t, st, false)
+}
+
+// TestHandleRollbackOldOnly は、前に戻り終わった戻ししか引けない完了は、T のスレッドに返信することを確かめる
+func TestHandleRollbackOldOnly(t *testing.T) {
+	fs := &fakeSlack{}
+	st := rollbackParents()
+	old := &deploy.Rollback{From: testDeployment, To: targetDeployment, Done: true, FinishedAt: testTime.Add(-time.Hour)}
+	n := newTestNotifier(fs, st, &fakeECS{to: []*deploy.Rollback{old}})
+
+	if err := n.Handle(t.Context(), evTargetCompleted); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := len(fs.thread(targetTS)); got != 1 {
+		t.Errorf("replies in the target thread = %d, want 1", got)
+	}
 }
 
 // TestHandleRollbackLookupError は、戻しを引けなくても、エラーを返さないことを確かめる

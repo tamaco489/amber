@@ -20,9 +20,15 @@ import (
 //   - T の完了のイベント: T に戻している・戻し終わったサービスデプロイを探し、F に「T に戻している」(まだなら) と「T に戻り終わった」を書く。
 //     T の親にも、戻ってきたこと (回数と最後の時刻) を足す
 //
+// 戻しと完了のイベントは、F の側に書けるときは、T のスレッドには返信しない (戻っただけなのに、T を新しく出したように読めるため)。
+// 戻しを引けない、F の親が無いなど、F の側に書けないときは、通知がどこにも出なくならないよう、T のスレッドに返信する。
+//
 // 失敗のイベントと戻しのイベントは、届く順が入れ替わることがある。どの順で届いても、同じ返信が 1 件ずつ付くよう、
 // 手順の印のキーは、イベント ID ではなく F のデプロイ ID で作る (rollback#<F>#<手順>)。
 // 戻しを引けなくても (権限が無い、サービスデプロイが見つからないなど)、通知は止めずにログに残す。
+
+// 完了のイベントの時刻と、戻り終わった時刻がこの範囲なら、その完了は、この戻しによるものとみなす
+const rollbackCompletionWindow = 2 * time.Minute
 
 // 戻しの手順の名前 (手順の印のキーの末尾)
 const (
@@ -38,14 +44,44 @@ func rollbackStepKey(rb *deploy.Rollback, step string) string {
 	return "rollback#" + rb.From + "#" + step
 }
 
-// followRollback は、イベントに関わる戻しを引き、失敗したデプロイと戻し先のデプロイの、スレッドと親に書く
-func (n *Notifier) followRollback(ctx context.Context, ev *deploy.Event) error {
-	for _, rb := range n.lookupRollbacks(ctx, ev) {
+// followRollback は、イベントに関わる戻し (rbs) を、失敗したデプロイと戻し先のデプロイの、スレッドと親に書く
+func (n *Notifier) followRollback(ctx context.Context, ev *deploy.Event, rbs []*deploy.Rollback) error {
+	for _, rb := range rbs {
 		if err := n.noteRollback(ctx, ev, rb); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// notedOnFailed は、戻し先のデプロイのイベントの中身を、失敗したデプロイの側に書けるか
+//   - 完了のイベントで引く戻しには、同じバージョンに前に戻ったものも入るため、今の戻しだけで判断する
+//   - 今の戻しが無いか、失敗したデプロイの親が 1 つでも無ければ false
+func (n *Notifier) notedOnFailed(ctx context.Context, ev *deploy.Event, rbs []*deploy.Rollback) (bool, error) {
+	found := false
+	for _, rb := range rbs {
+		if !currentRollback(ev, rb) {
+			continue
+		}
+		failed, err := n.Store.GetParent(ctx, rb.From)
+		if err != nil {
+			return false, err
+		}
+		if failed == nil {
+			return false, nil
+		}
+		found = true
+	}
+	return found, nil
+}
+
+// currentRollback は、イベントが、この戻しによるものか
+//   - 戻し終わった戻しは、戻り終わった時刻がイベントの時刻に近いものだけを、今の戻しとみなす
+func currentRollback(ev *deploy.Event, rb *deploy.Rollback) bool {
+	if !rb.Done {
+		return true
+	}
+	return ev.Time.Sub(rb.FinishedAt).Abs() <= rollbackCompletionWindow
 }
 
 // lookupRollbacks は、イベントに関わる戻しを引く。引けなければログに残し、nil を返す

@@ -197,6 +197,20 @@ func TestNotifyRollback(t *testing.T) {
 				t.Errorf("v9 replies:\n%s\nwant:\n%s", strings.Join(replies, "\n"), strings.Join(tt.wantV9Replies, "\n"))
 			}
 
+			// 戻し先 (v8) のスレッドには、戻しと戻り終わったことの返信が増えない
+			wantV8Replies := []string{
+				":rocket: Deploy started: v8",
+				":hourglass_flowing_sand: Deployment in progress: prd-amber-api",
+				":white_check_mark: Deployment completed: prd-amber-api",
+			}
+			var v8Replies []string
+			for _, r := range fs.thread(v8TS) {
+				v8Replies = append(v8Replies, headerOf(r))
+			}
+			if strings.Join(v8Replies, "\n") != strings.Join(wantV8Replies, "\n") {
+				t.Errorf("v8 replies:\n%s\nwant:\n%s", strings.Join(v8Replies, "\n"), strings.Join(wantV8Replies, "\n"))
+			}
+
 			assertV9Parent(t, fs.lastUpdateOf(v9TS), tt.wantV9Rolled)
 			assertV8Parent(t, fs.lastUpdateOf(v8TS), tt.wantV8Arrivals)
 		})
