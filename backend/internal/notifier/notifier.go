@@ -83,7 +83,7 @@ func (n *Notifier) handleDeployment(ctx context.Context, raw events.CloudWatchEv
 	}
 
 	// 2. スレッドへの返信
-	//    戻しと完了のイベントは、先に戻しを引き、失敗したデプロイの側に書けるなら、戻し先のスレッドには返信しない
+	// 戻しと完了のイベントは、先に戻しを引き、失敗したデプロイの側に書けるなら、戻し先のスレッドには返信しない
 	var rbs []*deploy.Rollback
 	if ev.Kind != deploy.KindFailed {
 		rbs = n.lookupRollbacks(ctx, ev)
@@ -109,7 +109,7 @@ func (n *Notifier) handleDeployment(ctx context.Context, raw events.CloudWatchEv
 	}
 
 	// 5. 戻し (失敗したデプロイのスレッドと親に、戻し先と戻り終わったことを書く)
-	//    失敗のイベントは、戻し始めていることが多くなるよう、返信のあとで引く
+	// 失敗のイベントは、戻し始めていることが多くなるよう、返信のあとで引く
 	if ev.Kind == deploy.KindFailed {
 		rbs = n.lookupRollbacks(ctx, ev)
 	}
